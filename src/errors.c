@@ -849,6 +849,11 @@ static void print_details(boolean iserror) {
 static errortype _error(int32 errnumber, va_list parms) {
   byte *badline;
 
+  assert(errnumber>=1 || errnumber<HIGHERROR);
+
+  /* Ensure tables are in sync enough to avoid reading random memory. */
+  assert((sizeof(errortable) / sizeof(errortable[0])) == (HIGHERROR+1));
+
 /* This causes a segfault on an error, to stop gdb in its tracks.
 ** UGLY UGLY hack. Use with compilation option -g to allow a stack
 ** backtrace to see exactly how an error condition was raised. */
@@ -888,6 +893,9 @@ static errortype _error(int32 errnumber, va_list parms) {
     }
   }
   DEBUGFUNCMSGOUT;
+
+  /* We return the severity so that error table lookups, and thus range checks
+     are kept within this function. */
 
   return errortable[errnumber].severity;
 }
