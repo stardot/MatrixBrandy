@@ -782,7 +782,7 @@ static void print_details(boolean iserror) {
      basicvars.current, basicvars.stacktop.bytesp, basicvars.opstop);
   }
 #endif
-  assert(severity > WARNING);
+  /* We may be called for a WARNING if in strict mode. */
   if (severity != FATAL && basicvars.error_handler.current != NIL &&
    basicvars.error_handler.stacktop>=basicvars.stacktop.bytesp) {
 /* Error is recoverable and there is an usable error handler in the Basic program */
@@ -846,7 +846,7 @@ static void print_details(boolean iserror) {
 ** is held in it.
 */
 
-static void _error(int32 errnumber, va_list parms) {
+static errortype _error(int32 errnumber, va_list parms) {
   byte *badline;
 
 /* This causes a segfault on an error, to stop gdb in its tracks.
@@ -887,28 +887,41 @@ static void _error(int32 errnumber, va_list parms) {
       basicvars.error_line = GET_LINENO(badline);
     }
   }
-  if (errortable[errnumber].severity<=WARNING &&   /* Error message is just a warning */
-    /* But handle as an error if running in Strict mode and program running */
-    (!basicvars.runflags.flag_cosmetic || !basicvars.runflags.running))
-    print_details(FALSE);       /* Print message with no backtrace */
-  else {
-    handle_error(errortable[errnumber].severity);
-  }
   DEBUGFUNCMSGOUT;
+
+  return errortable[errnumber].severity;
 }
 
-void error(int32 errnumber, ...) {
+[[noreturn]] void error(int32 errnumber, ...) {
   va_list parms;
+
   va_start(parms, errnumber);
-  _error(errnumber, parms);
+  errortype severity = _error(errnumber, parms);
   va_end(parms);
+  assert(severity > WARNING);
+
+  /* Does not return */
+  handle_error(severity);
+
+  DEBUGFUNCMSGOUT;
 }
 
 void our_warning(int32 errnumber, ...) {
   va_list parms;
+
   va_start(parms, errnumber);
-  _error(errnumber, parms);
+  errortype severity = _error(errnumber, parms);
   va_end(parms);
+  assert(severity <= WARNING);
+
+  /* Handle as an error if running in Strict mode and program running */
+  if (!basicvars.runflags.flag_cosmetic || !basicvars.runflags.running) {
+    print_details(FALSE);       /* Print message with no backtrace */
+  }
+  else {
+    handle_error(severity);
+  }
+  DEBUGFUNCMSGOUT;
 }
 
 
