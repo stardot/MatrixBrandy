@@ -60,6 +60,21 @@ jobs:
       - run: cmake --build .
       - run: ctest --rerun-failed --output-on-failure
 
+  analyzer:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: ['ubuntu-latest']
+    name: Run static analyzer ${{ matrix.cc }}
+    env:
+      CFLAGS: '-Wall -Wextra -Werror -fanalyzer'
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v2
+      - run: cmake .
+      - run: cmake --build .
+        continue-on-error: true
+
   cmake_windows:
     runs-on: ${{ matrix.runs-on }}
     strategy:
