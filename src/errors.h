@@ -222,6 +222,7 @@ extern void watch_signals(void);
 extern void restore_handlers(void);
 extern void cmderror(int32, ...);
 extern void error(int32, ...);
+extern void our_warning(int32, ...);
 extern char *get_lasterror(void);
 extern void show_error(int32, char *);
 extern void set_error(void);

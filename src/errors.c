@@ -845,8 +845,8 @@ static void print_details(boolean iserror) {
 ** of entries in savedcur[]. If it is greater than zero than something
 ** is held in it.
 */
-void error(int32 errnumber, ...) {
-  va_list parms;
+
+static void _error(int32 errnumber, va_list parms) {
   byte *badline;
 
 /* This causes a segfault on an error, to stop gdb in its tracks.
@@ -873,9 +873,7 @@ void error(int32 errnumber, ...) {
 #ifdef USE_SDL
   if (2 == get_refreshmode()) star_refresh(1);  /* Re-enable Refresh if stopped using *Refresh OnError */
 #endif
-  va_start(parms, errnumber);
   vsnprintf(errortext, errortext_size, errortable[errnumber].msgtext, parms);
-  va_end(parms);
   if (errortable[errnumber].equiverror != -1) basicvars.error_number = errortable[errnumber].equiverror;
   if (basicvars.current==NIL)           /* Not running a program */
     basicvars.error_line = 0;
@@ -898,6 +896,21 @@ void error(int32 errnumber, ...) {
   }
   DEBUGFUNCMSGOUT;
 }
+
+void error(int32 errnumber, ...) {
+  va_list parms;
+  va_start(parms, errnumber);
+  _error(errnumber, parms);
+  va_end(parms);
+}
+
+void our_warning(int32 errnumber, ...) {
+  va_list parms;
+  va_start(parms, errnumber);
+  _error(errnumber, parms);
+  va_end(parms);
+}
+
 
 /*
 ** 'get_lasterror' is used to return the text of the last error message
