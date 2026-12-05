@@ -478,7 +478,10 @@ typedef unsigned long int nativeuint;   /* 32 or 64-bit depending on architectur
 
 /* This redefining seems dangerous, but apparently required for Win64, however
 ** it breaks compilation using clang. */
-#if !defined(__clang__)
+#if defined(__clang__)
+#define sigsetjmp(env, savesigs) setjmp(env)
+#define siglongjmp(env, val) longjmp(env, val)
+#else
 #define sigsetjmp(env, savesigs) __builtin_setjmp(env)
 #define siglongjmp(env, val) __builtin_longjmp(env, val)
 #endif /* __clang__ */
