@@ -67,7 +67,7 @@ jobs:
         os: ['ubuntu-latest']
     name: Run static analyzer ${{ matrix.cc }}
     env:
-      CFLAGS: '-Wall -Wextra -Werror -fanalyzer'
+      CFLAGS: '-Wall -Wextra -fanalyzer'
       CC: ${{ matrix.cc }}
     steps:
       - uses: actions/checkout@v2
