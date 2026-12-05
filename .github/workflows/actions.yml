@@ -7,7 +7,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: ['ubuntu-24.04', 'ubuntu-22.04']
+        os: ['ubuntu-26.04', 'ubuntu-24.04']
         cc: [ 'gcc', 'clang' ]
     name: Compile via CMakeLists.txt on ${{ matrix.os }} using ${{ matrix.cc }}
     env:
@@ -24,7 +24,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: ['ubuntu-24.04', 'ubuntu-22.04']
+        os: ['ubuntu-26.04', 'ubuntu-24.04']
         makefile: ['makefile']
     name: Compile via ${{ matrix.os }} on ${{ matrix.os }}
     env:
@@ -37,7 +37,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: ['ubuntu-24.04', 'ubuntu-22.04']
+        os: ['ubuntu-26.04', 'ubuntu-24.04']
         makefile: ['makefile.text']
     name: Compile via ${{ matrix.makefile }} Makefile on ${{ matrix.os }}
     env:
@@ -50,7 +50,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: ['macos-latest', 'macos-14']
+        os: ['macos-latest', 'macos-27']
     name: Compile via cmake on ${{ matrix.os }}
     env:
       CFLAGS: "-Wextra"
@@ -59,6 +59,21 @@ jobs:
       - run: cmake .
       - run: cmake --build .
       - run: ctest --rerun-failed --output-on-failure
+
+  analyzer:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: ['ubuntu-latest']
+    name: Run static analyzer ${{ matrix.cc }}
+    env:
+      CFLAGS: '-Wall -Wextra -fanalyzer'
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v2
+      - run: cmake .
+      - run: cmake --build .
+        continue-on-error: true
 
   cmake_windows:
     runs-on: ${{ matrix.runs-on }}
@@ -69,8 +84,7 @@ jobs:
           - { icon: '🟦', sys: mingw64, runs-on: 'windows-latest' }
           - { icon: '🟨', sys: ucrt64, runs-on: 'windows-latest' }
           - { icon: '🟧', sys: clang64, runs-on: 'windows-latest' }
-# clangarm64 currently fails: https://github.com/llvm/llvm-project/issues/136358
-#          - { icon: '🟩', sys: clangarm64, runs-on: 'windows-11-arm' }
+          - { icon: '🟩', sys: clangarm64, runs-on: 'windows-11-arm' }
     name: Compile via cmake on ${{ matrix.sys }}
     env:
       CFLAGS: "-Wextra"

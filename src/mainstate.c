@@ -1732,7 +1732,10 @@ void exec_local(void) {
     break;
   case BASTOKEN_EOL: /* No parameter given - Acorn does nothing */
   case ':':             /* : character, end of statement */
-    if (!basicvars.runflags.flag_cosmetic && (basicvars.procstack != NIL)) break;
+    if (basicvars.runflags.flag_cosmetic || (basicvars.procstack == NIL)) {
+      def_locvar();
+    }
+    break;
   default:      /* Defining local variables */
     def_locvar();
   }

@@ -29,6 +29,7 @@
 #include <signal.h>
 #include <setjmp.h>
 #include <stdarg.h>
+#include <assert.h>
 #include "common.h"
 #include "target.h"
 #include "basicdefs.h"
@@ -772,7 +773,7 @@ static void print_details(boolean iserror) {
 ** Acorn interpreter works in that it will always branch to the
 ** error handler.
 */
-static void handle_error(errortype severity) {
+[[noreturn]] static void handle_error(errortype severity) {
   DEBUGFUNCMSGIN;
 #ifdef DEBUG
   if (basicvars.debug_flags.debug) {
@@ -781,6 +782,7 @@ static void handle_error(errortype severity) {
      basicvars.current, basicvars.stacktop.bytesp, basicvars.opstop);
   }
 #endif
+  /* We may be called for a WARNING if in strict mode. */
   if (severity != FATAL && basicvars.error_handler.current != NIL &&
    basicvars.error_handler.stacktop>=basicvars.stacktop.bytesp) {
 /* Error is recoverable and there is an usable error handler in the Basic program */
@@ -809,24 +811,24 @@ static void handle_error(errortype severity) {
       siglongjmp(basicvars.error_restart, 1);      /* Branch back to the main interpreter loop */
     }
   }
-  else {        /* Print error message and halt program */
-    basicvars.runflags.running = FALSE;
-    emulate_vdu(VDU_ENABLE);    /* Ensure VDU driver is enabled */
-    emulate_vdu(VDU_TEXTCURS);  /* And that output goes to the text cursor */
-    print_details(severity>WARNING);
-    if (basicvars.runflags.closefiles) fileio_shutdown();
-    if (basicvars.runflags.quitatend) {
-      int errcode = (basicvars.error_number & 0xFF);
-      exit_interpreter(errcode ? errcode : 255);   /* Leave interpreter if flag is set */
-    }
-    basicvars.current = NIL;
-    basicvars.procstack = NIL;
-    basicvars.gosubstack = NIL;
-    basicvars.recdepth = 0;
-    clear_stack();              /* Clear the stack on an unhandled error */
-    DEBUGFUNCMSGOUT;
-    siglongjmp(basicvars.restart, 1);  /* Error - branch to main interpreter loop */
+
+  /* Error was not recoverable, print error message and halt program. */
+  basicvars.runflags.running = FALSE;
+  emulate_vdu(VDU_ENABLE);    /* Ensure VDU driver is enabled */
+  emulate_vdu(VDU_TEXTCURS);  /* And that output goes to the text cursor */
+  print_details(severity>WARNING);
+  if (basicvars.runflags.closefiles) fileio_shutdown();
+  if (basicvars.runflags.quitatend) {
+    int errcode = (basicvars.error_number & 0xFF);
+    exit_interpreter(errcode ? errcode : 255);   /* Leave interpreter if flag is set */
   }
+  basicvars.current = NIL;
+  basicvars.procstack = NIL;
+  basicvars.gosubstack = NIL;
+  basicvars.recdepth = 0;
+  clear_stack();              /* Clear the stack on an unhandled error */
+  DEBUGFUNCMSGOUT;
+  siglongjmp(basicvars.restart, 1);  /* Error - branch to main interpreter loop, does not return */
 }
 
 /*
@@ -843,9 +845,14 @@ static void handle_error(errortype severity) {
 ** of entries in savedcur[]. If it is greater than zero than something
 ** is held in it.
 */
-void error(int32 errnumber, ...) {
-  va_list parms;
+
+static errortype _error(int32 errnumber, va_list parms) {
   byte *badline;
+
+  assert(errnumber>=1 || errnumber<HIGHERROR);
+
+  /* Ensure tables are in sync enough to avoid reading random memory. */
+  assert((sizeof(errortable) / sizeof(errortable[0])) == (HIGHERROR+1));
 
 /* This causes a segfault on an error, to stop gdb in its tracks.
 ** UGLY UGLY hack. Use with compilation option -g to allow a stack
@@ -871,9 +878,7 @@ void error(int32 errnumber, ...) {
 #ifdef USE_SDL
   if (2 == get_refreshmode()) star_refresh(1);  /* Re-enable Refresh if stopped using *Refresh OnError */
 #endif
-  va_start(parms, errnumber);
   vsnprintf(errortext, errortext_size, errortable[errnumber].msgtext, parms);
-  va_end(parms);
   if (errortable[errnumber].equiverror != -1) basicvars.error_number = errortable[errnumber].equiverror;
   if (basicvars.current==NIL)           /* Not running a program */
     basicvars.error_line = 0;
@@ -887,15 +892,46 @@ void error(int32 errnumber, ...) {
       basicvars.error_line = GET_LINENO(badline);
     }
   }
-  if (errortable[errnumber].severity<=WARNING &&   /* Error message is just a warning */
-    /* But handle as an error if running in Strict mode and program running */
-    (!basicvars.runflags.flag_cosmetic || !basicvars.runflags.running))
+  DEBUGFUNCMSGOUT;
+
+  /* We return the severity so that error table lookups, and thus range checks
+     are kept within this function. */
+
+  return errortable[errnumber].severity;
+}
+
+[[noreturn]] void error(int32 errnumber, ...) {
+  va_list parms;
+
+  va_start(parms, errnumber);
+  errortype severity = _error(errnumber, parms);
+  va_end(parms);
+  assert(severity > WARNING);
+
+  /* Does not return */
+  handle_error(severity);
+
+  DEBUGFUNCMSGOUT;
+}
+
+void our_warning(int32 errnumber, ...) {
+  va_list parms;
+
+  va_start(parms, errnumber);
+  errortype severity = _error(errnumber, parms);
+  va_end(parms);
+  assert(severity <= WARNING);
+
+  /* Handle as an error if running in Strict mode and program running */
+  if (!basicvars.runflags.flag_cosmetic || !basicvars.runflags.running) {
     print_details(FALSE);       /* Print message with no backtrace */
+  }
   else {
-    handle_error(errortable[errnumber].severity);
+    handle_error(severity);
   }
   DEBUGFUNCMSGOUT;
 }
+
 
 /*
 ** 'get_lasterror' is used to return the text of the last error message
