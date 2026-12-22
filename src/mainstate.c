@@ -2138,7 +2138,7 @@ void exec_oscli(void) {
   basicstring descriptor;
   lvalue response, linecount;
   boolean tofile;
-  char *oscli_string;
+  static char *oscli_string = NULL;     /* Kept so that it can be freed if the command ends in an error */
   char respname[FNAMESIZE];
   int count, n;
   FILE *respfile, *respfh;
@@ -2153,6 +2153,7 @@ void exec_oscli(void) {
     error(ERR_TYPESTR);
     return;
   }
+  free(oscli_string);
   oscli_string=malloc(MAXSTRING);
   if(oscli_string == NULL) {
     error(ERR_OSFULL, __LINE__, "mainstate");
@@ -2163,7 +2164,6 @@ void exec_oscli(void) {
     basicvars.current++;
     get_lvalue(&response);
     if (response.typeinfo != VAR_STRARRAY) {
-      if(oscli_string) free(oscli_string);
       DEBUGFUNCMSGOUT;
       error(ERR_STRARRAY);
       return;
@@ -2185,6 +2185,7 @@ void exec_oscli(void) {
   if (!tofile) {        /* Response not wanted - Run command and go home */
     mos_oscli(oscli_string, NIL, NULL);
     free(oscli_string);
+    oscli_string = NULL;
     DEBUGFUNCMSGOUT;
     return;
   }
@@ -2193,13 +2194,13 @@ void exec_oscli(void) {
 */
   respfh=secure_tmpnam(respname);
   if (!respfh) {
-    free(oscli_string);
     DEBUGFUNCMSGOUT;
     error (ERR_OSCLIFAIL, strerror (errno));
     return;
   }
   mos_oscli(oscli_string, respname, respfh);
   free(oscli_string);
+  oscli_string = NULL;
   respfile = fopen(respname, "rb");
   if (respfile == 0) return;
   ap = *response.address.arrayaddr;
