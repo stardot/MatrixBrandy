@@ -757,6 +757,10 @@ void exec_fill(void) {
 
   DEBUGFUNCMSGIN;
   basicvars.current++;  /* Skip the FILL token */
+  if (*basicvars.current == BASTOKEN_BY) {      /* 'FILL BY' */
+    exec_fillby();
+    return;
+  }
   x = eval_integer();           /* Get x coordinate of start of fill */
   if (*basicvars.current != ',') {
     DEBUGFUNCMSGOUT;
