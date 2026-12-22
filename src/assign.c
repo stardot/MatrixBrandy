@@ -65,6 +65,24 @@ static void assignment_invalid(pointers address) {
 }
 
 /*
+** 'nonzero' returns a divisor after checking that it is not zero, as not
+** every CPU traps a division by zero. 'pop_divisor32' and 'pop_divisor64'
+** take the divisor from the Basic stack
+*/
+static int64 nonzero(int64 divisor) {
+  if (divisor == 0) error(ERR_DIVZERO);
+  return divisor;
+}
+
+static int32 pop_divisor32(void) {
+  return nonzero(pop_anynum32());
+}
+
+static int64 pop_divisor64(void) {
+  return nonzero(pop_anynum64());
+}
+
+/*
 ** 'assign_intword' deals with assignments to normal integer variables
 */
 static void assign_intword(pointers address) {
@@ -2091,7 +2109,7 @@ static void assieor_floatarray(pointers address) {
 */
 static void assimod_intword(pointers address) {
   DEBUGFUNCMSGIN;
-  *address.intaddr %= pop_anynum32();
+  *address.intaddr %= pop_divisor32();
   DEBUGFUNCMSGOUT;
 }
 
@@ -2101,7 +2119,7 @@ static void assimod_intword(pointers address) {
 */
 static void assimod_intbyte(pointers address) {
   DEBUGFUNCMSGIN;
-  *address.uint8addr %= pop_anynum32();
+  *address.uint8addr %= pop_divisor32();
   DEBUGFUNCMSGOUT;
 }
 
@@ -2111,7 +2129,7 @@ static void assimod_intbyte(pointers address) {
 */
 static void assimod_int64word(pointers address) {
   DEBUGFUNCMSGIN;
-  *address.int64addr %= pop_anynum64();
+  *address.int64addr %= pop_divisor64();
   DEBUGFUNCMSGOUT;
 }
 
@@ -2121,7 +2139,7 @@ static void assimod_int64word(pointers address) {
 */
 static void assimod_intbyteptr(pointers address) {
   DEBUGFUNCMSGIN;
-  basicvars.memory[address.offset] %= pop_anynum32();
+  basicvars.memory[address.offset] %= pop_divisor32();
   DEBUGFUNCMSGOUT;
 }
 
@@ -2131,7 +2149,7 @@ static void assimod_intbyteptr(pointers address) {
 */
 static void assimod_intwordptr(pointers address) {
   DEBUGFUNCMSGIN;
-  store_integer(address.offset, get_integer(address.offset) % pop_anynum32());
+  store_integer(address.offset, get_integer(address.offset) % pop_divisor32());
   DEBUGFUNCMSGOUT;
 }
 
@@ -2141,7 +2159,7 @@ static void assimod_intwordptr(pointers address) {
 */
 static void assimod_int64ptr(pointers address) {
   DEBUGFUNCMSGIN;
-  store_int64(address.offset, get_int64(address.offset) % pop_anynum64());
+  store_int64(address.offset, get_int64(address.offset) % pop_divisor64());
   DEBUGFUNCMSGOUT;
 }
 
@@ -2151,7 +2169,7 @@ static void assimod_int64ptr(pointers address) {
 */
 static void assimod_float(pointers address) {
   DEBUGFUNCMSGIN;
-  *address.floataddr=TOFLOAT(TOINT(*address.floataddr) % pop_anynum64());
+  *address.floataddr=TOFLOAT(TOINT64(*address.floataddr) % pop_divisor64());
   DEBUGFUNCMSGOUT;
 }
 
@@ -2161,7 +2179,7 @@ static void assimod_float(pointers address) {
 */
 static void assimod_floatptr(pointers address) {
   DEBUGFUNCMSGIN;
-  store_float(address.offset, TOFLOAT(TOINT(get_float(address.offset)) % pop_anynum64()));
+  store_float(address.offset, TOFLOAT(TOINT64(get_float(address.offset)) % pop_divisor64()));
   DEBUGFUNCMSGOUT;
 }
 
@@ -2329,7 +2347,7 @@ static void assimod_floatarray(pointers address) {
 */
 static void assidiv_intword(pointers address) {
   DEBUGFUNCMSGIN;
-  *address.intaddr /= pop_anynum32();
+  *address.intaddr /= pop_divisor32();
   DEBUGFUNCMSGOUT;
 }
 
@@ -2339,7 +2357,7 @@ static void assidiv_intword(pointers address) {
 */
 static void assidiv_intbyte(pointers address) {
   DEBUGFUNCMSGIN;
-  *address.uint8addr /= pop_anynum32();
+  *address.uint8addr /= pop_divisor32();
   DEBUGFUNCMSGOUT;
 }
 
@@ -2349,7 +2367,7 @@ static void assidiv_intbyte(pointers address) {
 */
 static void assidiv_int64word(pointers address) {
   DEBUGFUNCMSGIN;
-  *address.int64addr /= pop_anynum64();
+  *address.int64addr /= pop_divisor64();
   DEBUGFUNCMSGOUT;
 }
 
@@ -2359,7 +2377,7 @@ static void assidiv_int64word(pointers address) {
 */
 static void assidiv_intbyteptr(pointers address) {
   DEBUGFUNCMSGIN;
-  basicvars.memory[address.offset] /= pop_anynum32();
+  basicvars.memory[address.offset] /= pop_divisor32();
   DEBUGFUNCMSGOUT;
 }
 
@@ -2369,7 +2387,7 @@ static void assidiv_intbyteptr(pointers address) {
 */
 static void assidiv_intwordptr(pointers address) {
   DEBUGFUNCMSGIN;
-  store_integer(address.offset, get_integer(address.offset) / pop_anynum32());
+  store_integer(address.offset, get_integer(address.offset) / pop_divisor32());
   DEBUGFUNCMSGOUT;
 }
 
@@ -2379,7 +2397,7 @@ static void assidiv_intwordptr(pointers address) {
 */
 static void assidiv_int64ptr(pointers address) {
   DEBUGFUNCMSGIN;
-  store_int64(address.offset, get_int64(address.offset) / pop_anynum64());
+  store_int64(address.offset, get_int64(address.offset) / pop_divisor64());
   DEBUGFUNCMSGOUT;
 }
 
@@ -2389,7 +2407,7 @@ static void assidiv_int64ptr(pointers address) {
 */
 static void assidiv_float(pointers address) {
   DEBUGFUNCMSGIN;
-  *address.floataddr=TOFLOAT(TOINT(*address.floataddr) / pop_anynum64());
+  *address.floataddr=TOFLOAT(TOINT64(*address.floataddr) / pop_divisor64());
   DEBUGFUNCMSGOUT;
 }
 
@@ -2399,7 +2417,7 @@ static void assidiv_float(pointers address) {
 */
 static void assidiv_floatptr(pointers address) {
   DEBUGFUNCMSGIN;
-  store_float(address.offset, TOFLOAT(TOINT(get_float(address.offset)) / pop_anynum64()));
+  store_float(address.offset, TOFLOAT(TOINT64(get_float(address.offset)) / pop_divisor64()));
   DEBUGFUNCMSGOUT;
 }
 
@@ -3288,9 +3306,9 @@ void assign_staticvar(void) {
     } else if (assignop==BASTOKEN_EOR) {
       basicvars.staticvars[varindex].varentry.varinteger ^= value;
     } else if (assignop==BASTOKEN_MOD) {
-      basicvars.staticvars[varindex].varentry.varinteger %= value;
+      basicvars.staticvars[varindex].varentry.varinteger %= nonzero(value);
     } else if (assignop==BASTOKEN_DIV) {
-      basicvars.staticvars[varindex].varentry.varinteger /= value;
+      basicvars.staticvars[varindex].varentry.varinteger /= nonzero(value);
     } else {
       error(ERR_BROKEN, __LINE__, "assign");
     }
@@ -3346,9 +3364,9 @@ void assign_intvar(void) {
   } else if (assignop==BASTOKEN_EOR) {
     *ip ^= value;
   } else if (assignop==BASTOKEN_MOD) {
-    *ip %= value;
+    *ip %= nonzero(value);
   } else if (assignop==BASTOKEN_DIV) {
-    *ip /= value;
+    *ip /= nonzero(value);
   } else {
     error(ERR_BROKEN, __LINE__, "assign");
   }
@@ -3396,9 +3414,9 @@ void assign_uint8var(void) {
   } else if (assignop==BASTOKEN_EOR) {
     *ip ^= value;
   } else if (assignop==BASTOKEN_MOD) {
-    *ip %= value;
+    *ip %= nonzero(value);
   } else if (assignop==BASTOKEN_DIV) {
-    *ip /= value;
+    *ip /= nonzero(value);
   } else {
     error(ERR_BROKEN, __LINE__, "assign");
   }
@@ -3439,9 +3457,9 @@ void assign_int64var(void) {
   } else if (assignop==BASTOKEN_EOR) {
     *ip ^= value;
   } else if (assignop==BASTOKEN_MOD) {
-    *ip %= value;
+    *ip %= nonzero(value);
   } else if (assignop==BASTOKEN_DIV) {
-    *ip /= value;
+    *ip /= nonzero(value);
   } else {
     error(ERR_BROKEN, __LINE__, "assign");
   }
