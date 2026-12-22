@@ -485,6 +485,15 @@ static void do_unaryind(lvalue *destination) {
 }
 
 /*
+** 'skip_space' deals with the space that the tokeniser leaves before a
+** '?' or '!', as in 'READ ?X'
+*/
+static void skip_space(lvalue *destination) {
+  basicvars.current++;
+  (*lvalue_table[*basicvars.current])(destination);
+}
+
+/*
 ** lvalue_table is a table of functions called to create an lvalue
 ** structure for the different types of variable and so forth. It
 ** is indexed by the token type that gives the type of the variable
@@ -498,7 +507,7 @@ static void (*lvalue_table[256])(lvalue *) = {
   bad_token,      bad_token,      bad_token,     bad_token,     /* 14..17 */
   bad_token,      bad_token,      bad_token,     bad_token,     /* 18..1B */
   bad_token,      bad_token,      bad_token,     bad_token,     /* 1C..1F */
-  bad_token,      do_unaryind,    bad_token,     bad_token,     /* 20..23 */
+  skip_space,     do_unaryind,    bad_token,     bad_token,     /* 20..23 */
   do_unaryind,    bad_token,      bad_token,     bad_syntax,    /* 24..27 */
   bad_syntax,     bad_syntax,     bad_syntax,    bad_syntax,    /* 28..2B */
   bad_syntax,     bad_syntax,     bad_syntax,    bad_syntax,    /* 2C..2F */
