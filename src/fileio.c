@@ -263,11 +263,16 @@ void fileio_close(int32 handle) {
   }
 }
 
+/* Set by 'fileio_bget' when there was no character left to read */
+static int bget_ateof;
+
 /*
 ** 'fileio_bget' returns the next character from file 'handle'.
 */
 int32 fileio_bget(int32 handle) {
   int32 ch = 0;
+
+  bget_ateof = 0;
   if (handle==0) {
     error(ERR_BADHANDLE);
     return 0;
@@ -291,7 +296,7 @@ int32 fileio_bget(int32 handle) {
     _kernel_swi_regs regs;
     regs.r[0] = 0;
     regs.r[1] = handle;
-    oserror = _kernel_swi(OS_BGet, &regs, &regs);
+    oserror = _kernel_swi_c(OS_BGet, &regs, &regs, &bget_ateof);
     if (oserror!=NIL) {
       error(ERR_CMDFAIL, oserror->errmess);
       return 0;
@@ -315,7 +320,7 @@ int32 fileio_getdol(int32 handle, char *buffer) {
   do {
     int32 ch = fileio_bget(handle);
     if (ch==_kernel_ERROR) report();    /* Function returned -2 = SWI call failed */
-    if (ch==-1 || ch==LF) break;        /* At end of file or reached end of line */
+    if (bget_ateof || ch==-1 || ch==LF) break;  /* At end of file or reached end of line */
     buffer[length] = ch;
     length++;
   } while (TRUE);
