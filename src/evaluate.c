@@ -104,30 +104,6 @@ static float80 floatvalue;              /* Temporary for holding floating point 
 #define ORPRIO   0x200
 #define MARKPRIO 0
 
-/* Operator identities (values used on operator stack) */
-
-#define OP_NOP    0
-#define OP_ADD    1
-#define OP_SUB    2
-#define OP_MUL    3
-#define OP_MATMUL 4
-#define OP_DIV    5
-#define OP_INTDIV 6
-#define OP_MOD    7
-#define OP_POW    8
-#define OP_LSL    9
-#define OP_LSR   10
-#define OP_ASR   11
-#define OP_EQ    12
-#define OP_NE    13
-#define OP_GT    14
-#define OP_LT    15
-#define OP_GE    16
-#define OP_LE    17
-#define OP_AND   18
-#define OP_OR    19
-#define OP_EOR   20
-
 #define OPCOUNT (OP_EOR+1)
 
 #define OPERMASK 0xFF
@@ -245,10 +221,6 @@ static int32 type_table [TYPECHECKMASK+1][STACK_LOCARRAY+1] = {
   ERR_PARMNUM, ERR_PARMNUM, ERR_PARMNUM},
 };
 
-static int isBasicArith(int oper) {
-  return ((oper == OP_ADD) || (oper == OP_SUB) || (oper == OP_MUL) || (oper == OP_DIV));
-};
-
 /*
 ** 'eval_integer' evaluates a numeric expression where an integer value
 ** is required, returning the value
@@ -288,50 +260,6 @@ static int64 i64mulwithtest(int64 lh, int64 rh) {
   }
   DEBUGFUNCMSGOUT;
   return lh*rh;
-}
-
-static int32 i32divwithtest(int32 lh, int32 rh) {
-  DEBUGFUNCMSGIN;
-  if(rh == 0) {
-    DEBUGFUNCMSGOUT;
-    error(ERR_DIVZERO);
-    return 0;
-  }
-  DEBUGFUNCMSGOUT;
-  return(lh/rh);
-}
-
-static int64 i64divwithtest(int64 lh, int64 rh) {
-  DEBUGFUNCMSGIN;
-  if(rh == 0) {
-    DEBUGFUNCMSGOUT;
-    error(ERR_DIVZERO);
-    return 0;
-  }
-  DEBUGFUNCMSGOUT;
-  return(lh/rh);
-}
-
-static int32 i32modwithtest(int32 lh, int32 rh) {
-  DEBUGFUNCMSGIN;
-  if(rh == 0) {
-    DEBUGFUNCMSGOUT;
-    error(ERR_DIVZERO);
-    return 0;
-  }
-  DEBUGFUNCMSGOUT;
-  return(lh%rh);
-}
-
-static int64 i64modwithtest(int64 lh, int64 rh) {
-  DEBUGFUNCMSGIN;
-  if(rh == 0) {
-    DEBUGFUNCMSGOUT;
-    error(ERR_DIVZERO);
-    return 0;
-  }
-  DEBUGFUNCMSGOUT;
-  return(lh%rh);
 }
 
 /*
@@ -1590,6 +1518,412 @@ static void *make_array(int32 arraytype, basicarray* original) {
   return base;
 }
 
+
+/*
+** Array arithmetic. One set of functions deals with every operator and
+** every pair of types. An operand is either a number or an array: a number
+** is treated as an array where every element is in the same place.
+*/
+
+static const uint8 kindsize[] = {sizeof(uint8), sizeof(int32), sizeof(int64), sizeof(float64)};
+static const uint8 kindtype[] = {VAR_UINT8, VAR_INTWORD, VAR_INTLONG, VAR_FLOAT};
+
+/*
+** 'pop_shape' pops an array and returns its descriptor. If it is a temporary
+** array its memory on the stack is released too, but the contents are good
+** until something else is put on the stack
+*/
+static basicarray *pop_shape(boolean temp, basicarray *copy) {
+  basicarray *array;
+  if (temp) {
+    *copy = pop_arraytemp();
+    free_stackmem();
+    return copy;
+  }
+  array = pop_array();
+  if (array == NIL) error(ERR_NODIMS, "(");     /* Undefined array */
+  return array;
+}
+
+/*
+** 'pop_operand' pops a number or a numeric array. 'errcode' is the error if
+** it is neither, or zero for the error that operators give
+*/
+void pop_operand(operand *op, int32 errcode) {
+  stackitem item = GET_TOPITEM;
+
+  DEBUGFUNCMSGIN;
+  op->step = 0;
+  op->temp = FALSE;
+  op->data = (byte *)&op->value;
+  switch (item) {
+  case STACK_UINT8:
+    op->kind = KIND_UINT8;
+    op->value.uint8value = pop_uint8();
+    break;
+  case STACK_INT:
+    op->kind = KIND_INT;
+    op->value.intvalue = pop_int();
+    break;
+  case STACK_INT64:
+    op->kind = KIND_INT64;
+    op->value.int64value = pop_int64();
+    break;
+  case STACK_FLOAT:
+    op->kind = KIND_FLOAT;
+    op->value.floatvalue = pop_float();
+    break;
+  case STACK_UINT8ARRAY: case STACK_U8ATEMP:
+  case STACK_INTARRAY: case STACK_IATEMP:
+  case STACK_INT64ARRAY: case STACK_I64ATEMP:
+  case STACK_FLOATARRAY: case STACK_FATEMP:
+    op->temp = item == STACK_U8ATEMP || item == STACK_IATEMP || item == STACK_I64ATEMP || item == STACK_FATEMP;
+    if (item == STACK_UINT8ARRAY || item == STACK_U8ATEMP) op->kind = KIND_UINT8;
+    else if (item == STACK_INTARRAY || item == STACK_IATEMP) op->kind = KIND_INT;
+    else if (item == STACK_INT64ARRAY || item == STACK_I64ATEMP) op->kind = KIND_INT64;
+    else op->kind = KIND_FLOAT;
+    op->shape = pop_shape(op->temp, &op->descriptor);
+    op->step = kindsize[op->kind];
+    op->data = op->shape->arraystart.arraybase;
+    break;
+  default:
+    DEBUGFUNCMSGOUT;
+    if (errcode != 0) error(errcode);
+    else want_number();
+    return;
+  }
+  DEBUGFUNCMSGOUT;
+}
+
+static int64 load_integer(int32 kind, byte *p) {
+  switch (kind) {
+  case KIND_UINT8: return *p;
+  case KIND_INT: return *(int32 *)p;
+  case KIND_INT64: return *(int64 *)p;
+  default: return TOINT64(*(float64 *)p);
+  }
+}
+
+static float64 load_float(int32 kind, byte *p) {
+  switch (kind) {
+  case KIND_INT: return TOFLOAT(*(int32 *)p);
+  case KIND_FLOAT: return *(float64 *)p;
+  default: return TOFLOAT(load_integer(kind, p));
+  }
+}
+
+/* A 32-bit integer has its range checked only if 'check' is set. Bytes never do, as for variables */
+static void save_integer(int32 kind, byte *p, int64 value, boolean check) {
+  switch (kind) {
+  case KIND_UINT8:
+    *p = (uint8)value;
+    break;
+  case KIND_INT:
+    if (check && value != (int32)value) error(ERR_RANGE);
+    *(int32 *)p = (int32)value;
+    break;
+  case KIND_INT64:
+    *(int64 *)p = value;
+    break;
+  default:
+    *(float64 *)p = TOFLOAT(value);
+  }
+}
+
+/* Integer division or remainder, in 32 bits when it can be as that is much quicker on some CPUs */
+static int64 int_divide(int32 oper, int64 lh, int64 rh) {
+  if (rh == 0) {
+    error(ERR_DIVZERO);
+    return 0;
+  }
+  if (rh == -1) return oper == OP_MOD ? 0 : (int64)(0 - (uint64)lh);    /* Some CPUs trap if the result is too large */
+  if (lh == (int32)lh && rh == (int32)rh) {
+    return oper == OP_MOD ? (int32)lh % (int32)rh : (int32)lh / (int32)rh;
+  }
+  return oper == OP_MOD ? lh % rh : lh / rh;
+}
+
+/* 'simplify_number' converts a number once, instead of again for each element of the array it is used with */
+static void simplify_number(operand *op, int32 kind, boolean real) {
+  if (op->step != 0) return;
+  if (real) {
+    op->value.floatvalue = load_float(op->kind, op->data);
+    op->kind = KIND_FLOAT;
+  } else {
+    int64 value = load_integer(op->kind, op->data);
+    if (kind <= KIND_INT && value == (int32)value) {
+      op->value.intvalue = (int32)value;
+      op->kind = KIND_INT;
+    } else {
+      op->value.int64value = value;
+      op->kind = KIND_INT64;
+    }
+  }
+}
+
+/* A loop for one operator and type */
+#define ARRAYLOOP(type, result) \
+  do { \
+    *(type *)dest = result; \
+    dest += sizeof(type); \
+    lp += lstep; \
+    rp += rstep; \
+  } while (--count > 0); \
+  return TRUE
+
+#define LH(type) (*(type *)lp)
+#define RH(type) (*(type *)rp)
+
+/*
+** 'quick_arith' has a loop for each of the most frequent operations on two
+** operands of the same type. It returns FALSE if it is not one of them. It is
+** a separate function so that the compiler can keep everything in registers
+*/
+static boolean quick_arith(int32 oper, byte *dest, byte *lp, int32 lstep, byte *rp, int32 rstep, int32 count) {
+  switch (oper) {
+  case OP_ADD * 4 + KIND_INT: ARRAYLOOP(int32, LH(uint32) + RH(uint32));
+  case OP_SUB * 4 + KIND_INT: ARRAYLOOP(int32, LH(uint32) - RH(uint32));
+  case OP_MUL * 4 + KIND_INT: ARRAYLOOP(int32, i32mulwithtest(LH(int32), RH(int32)));
+  case OP_ADD * 4 + KIND_FLOAT: ARRAYLOOP(float64, LH(float64) + RH(float64));
+  case OP_SUB * 4 + KIND_FLOAT: ARRAYLOOP(float64, LH(float64) - RH(float64));
+  case OP_MUL * 4 + KIND_FLOAT: ARRAYLOOP(float64, fmulwithtest(LH(float64), RH(float64)));
+  }
+  return FALSE;
+}
+
+/*
+** 'array_arith' carries out an operation on 'count' pairs of elements. The
+** results are of type 'kind'. They can replace either operand if they are
+** no larger than its elements
+*/
+void array_arith(int32 oper, int32 kind, byte *dest, operand *left, operand *right, int32 count) {
+  byte *lp = left->data, *rp = right->data;
+  int32 lstep = left->step, rstep = right->step;
+  boolean real = oper == OP_DIV || oper == OP_POW || (kind == KIND_FLOAT && oper <= OP_MUL);
+  boolean check;
+
+  DEBUGFUNCMSGIN;
+  simplify_number(left, kind, real);
+  simplify_number(right, kind, real);
+
+  if (left->kind == kind && right->kind == kind
+   && quick_arith(oper * 4 + kind, dest, lp, lstep, rp, rstep, count)) {
+    DEBUGFUNCMSGOUT;
+    return;
+  }
+
+  check = oper == OP_MUL || oper == OP_POW || left->kind > KIND_INT || right->kind > KIND_INT;
+  for (; count > 0; count--, lp += lstep, rp += rstep, dest += kindsize[kind]) {
+    if (real) {
+      float64 lh = load_float(left->kind, lp), rh = load_float(right->kind, rp);
+      switch (oper) {
+      case OP_ADD: lh += rh; break;
+      case OP_SUB: lh -= rh; break;
+      case OP_MUL: lh = fmulwithtest(lh, rh); break;
+      case OP_DIV: lh = fdivwithtest(lh, rh); break;
+      default:
+        lh = powl(lh, rh);
+        if (!(fabs(lh) <= MAXFLOATVAL)) error(ERR_RANGE);       /* True of NaN as well */
+      }
+      if (kind == KIND_FLOAT) *(float64 *)dest = lh;
+      else save_integer(kind, dest, TOINT64(lh), check);
+    } else {
+      int64 lh = load_integer(left->kind, lp), rh = load_integer(right->kind, rp);
+      switch (oper) {
+      case OP_ADD: lh = (int64)((uint64)lh + (uint64)rh); break;
+      case OP_SUB: lh = (int64)((uint64)lh - (uint64)rh); break;
+      case OP_MUL: lh = i64mulwithtest(lh, rh); break;
+      case OP_INTDIV: case OP_MOD: lh = int_divide(oper, lh, rh); break;
+      case OP_AND: lh &= rh; break;
+      case OP_OR: lh |= rh; break;
+      default: lh ^= rh;        /* OP_EOR */
+      }
+      save_integer(kind, dest, lh, check);
+    }
+  }
+  DEBUGFUNCMSGOUT;
+}
+
+/*
+** 'copy_elements' sets 'count' elements of type 'kind' to those of another
+** array, or all of them to a number
+*/
+void copy_elements(int32 kind, byte *dest, operand *source, int32 count) {
+  int32 n, size = kindsize[kind], total = count * size;
+  byte *p = source->data;
+
+  if (source->step != 0 && source->kind == kind) {
+    memmove(dest, p, total);
+    return;
+  }
+  if (source->step == 0) count = 1;
+  for (n = 0; n < count; n++, p += source->step) {
+    if (kind == KIND_FLOAT) ((float64 *)dest)[n] = load_float(source->kind, p);
+    else save_integer(kind, dest + n * size, load_integer(source->kind, p), TRUE);
+  }
+  for (n = count * size; n < total; n += n) {   /* Fill the rest with a number by copying what there is so far */
+    memcpy(dest + n, dest, n < total - n ? n : total - n);
+  }
+}
+
+/*
+** 'temp_base' returns the lowest address in use after the operands have been
+** popped, that is, below any temporary arrays amongst them. The right-hand
+** operand was above the left-hand one on the stack, so it is lower in memory
+*/
+static byte *temp_base(byte *lhtemp, byte *rhtemp) {
+  if (rhtemp != NIL) return rhtemp - ALIGNSIZE(stack_locarray);
+  if (lhtemp != NIL) return lhtemp - ALIGNSIZE(stack_locarray);
+  return basicvars.stacktop.bytesp;
+}
+
+/*
+** 'make_result' allocates memory for a result below the operands and
+** 'push_result' moves the result to where the operands were, and leaves it on
+** the stack as a temporary array
+*/
+static void *make_result(byte *base, size_t size) {
+  byte *oldtop = basicvars.stacktop.bytesp;
+  void *result;
+  basicvars.stacktop.bytesp = base;
+  result = alloc_stackmem(size);
+  if (result == NIL) error(ERR_NOROOM);
+  basicvars.stacktop.bytesp = oldtop;
+  return result;
+}
+
+static void push_result(int32 arraytype, basicarray *shape, void *result, size_t size) {
+  memmove(basicvars.stacktop.bytesp - ALIGN(size), result, size);       /* Where make_array() will allocate it */
+  make_array(arraytype, shape);
+}
+
+/*
+** 'eval_array' deals with an operator that has an array of numbers as at
+** least one of its operands
+*/
+static void eval_array(int32 oper) {
+  operand left, right;
+  basicarray *shape;
+  byte *result;
+  int32 kind;
+  size_t size;
+
+  DEBUGFUNCMSGIN;
+  pop_operand(&right, 0);
+  pop_operand(&left, 0);
+  shape = left.step != 0 ? left.shape : right.shape;
+  if (left.step != 0 && right.step != 0) check_arrays(left.shape, right.shape);
+
+/* The result is of the larger type, except that bytes are added and so forth as 32-bit integers */
+
+  kind = left.kind > right.kind ? left.kind : right.kind;
+  if (oper == OP_DIV) kind = KIND_FLOAT;
+  else if (oper == OP_INTDIV || oper == OP_MOD) {
+    if (kind == KIND_FLOAT) kind = KIND_INT64;
+  }
+  else if (kind == KIND_UINT8) kind = KIND_INT;
+  size = shape->arrsize * kindsize[kind];
+
+/* Reuse the memory of a temporary array if it is large enough */
+
+  if (left.temp && left.step >= kindsize[kind]) result = left.data;
+  else if (right.temp && right.step >= kindsize[kind]) result = right.data;
+  else result = make_result(temp_base(left.temp ? left.data : NIL, right.temp ? right.data : NIL), size);
+  array_arith(oper, kind, result, &left, &right, shape->arrsize);
+  push_result(kindtype[kind], shape, result, size);
+  DEBUGFUNCMSGOUT;
+}
+
+static void eval_arrayplus(void) {
+  eval_array(OP_ADD);
+}
+
+static void eval_arrayminus(void) {
+  eval_array(OP_SUB);
+}
+
+static void eval_arraymul(void) {
+  eval_array(OP_MUL);
+}
+
+static void eval_arraydiv(void) {
+  eval_array(OP_DIV);
+}
+
+static void eval_arraymod(void) {
+  eval_array(OP_MOD);
+}
+
+static void eval_arrayintdiv(void) {
+  eval_array(OP_INTDIV);
+}
+
+/* 'stroperand' is a string or an array of strings, in the same way as 'operand' */
+typedef struct {
+  basicstring *data;
+  int32 step;                   /* 0 for a string or 1 for an array */
+  boolean temp;                 /* The strings are temporary */
+  basicarray *shape;
+  basicarray descriptor;
+  basicstring value;
+} stroperand;
+
+static void pop_stroperand(stroperand *op) {
+  stackitem item = GET_TOPITEM;
+  op->temp = item == STACK_STRTEMP || item == STACK_SATEMP;
+  if (item == STACK_STRING || item == STACK_STRTEMP) {
+    op->step = 0;
+    op->value = pop_string();
+    op->data = &op->value;
+  } else if (item == STACK_STRARRAY || item == STACK_SATEMP) {
+    op->step = 1;
+    op->shape = pop_shape(op->temp, &op->descriptor);
+    op->data = op->shape->arraystart.stringbase;
+  } else want_string();
+}
+
+/*
+** 'eval_strarray' deals with string concatenation when at least one of the
+** operands is an array
+*/
+static void eval_strarray(void) {
+  stroperand left, right;
+  basicarray *shape;
+  basicstring *result;
+  int32 n;
+  size_t size;
+
+  DEBUGFUNCMSGIN;
+  pop_stroperand(&right);
+  pop_stroperand(&left);
+  shape = left.step != 0 ? left.shape : right.shape;
+  if (left.step != 0 && right.step != 0) check_arrays(left.shape, right.shape);
+  size = shape->arrsize * sizeof(basicstring);
+  result = make_result(temp_base(left.temp && left.step != 0 ? (byte *)left.data : NIL,
+    right.temp && right.step != 0 ? (byte *)right.data : NIL), size);
+  for (n = 0; n < shape->arrsize; n++) {
+    basicstring lh = left.data[n * left.step], rh = right.data[n * right.step];
+    int32 newlen = lh.stringlen + rh.stringlen;
+    char *cp;
+    if (newlen > MAXSTRING) {
+      DEBUGFUNCMSGOUT;
+      error(ERR_STRINGLEN);
+      return;
+    }
+    cp = alloc_string(newlen);
+    memmove(cp, lh.stringaddr, lh.stringlen);
+    memmove(cp + lh.stringlen, rh.stringaddr, rh.stringlen);
+    result[n].stringaddr = cp;
+    result[n].stringlen = newlen;
+    if (left.temp && left.step != 0) free_string(lh);
+    if (right.temp && right.step != 0) free_string(rh);
+  }
+  if (left.temp && left.step == 0) free_string(left.value);
+  if (right.temp && right.step == 0) free_string(right.value);
+  push_result(VAR_STRINGDOL, shape, result, size);
+  DEBUGFUNCMSGOUT;
+}
+
 /* This function subsumes the functionality of eval_ivplus, eval_ivminus,
 ** eval_ivmul, eval_ivdiv, eval_ivmod and eval_ivintdiv.
 */
@@ -1664,204 +1998,11 @@ static void core_eval_iv_op(int oper) {
       case OP_MOD: push_int64(TOINT64(pop_float()) % rhint); break;
       case OP_INTDIV: push_int64(TOINT64(pop_float()) / rhint); break;
     }
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    int32 n;
-    switch(oper) {
-      case OP_ADD: {        /* <array>+<integer value> */
-          if (lhitem == STACK_INTARRAY) {
-            if (rhitem == STACK_INT64) {
-              int64 *srce = lharray->arraystart.int64base;
-              int64 *base = make_array(VAR_INTLONG, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n]+rhint;
-            } else {
-              int32 *srce = lharray->arraystart.intbase;
-              int32 *base = make_array(VAR_INTWORD, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = (int32)(srce[n]+rhint);
-            }
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            if (rhitem == STACK_INT) {
-              uint8 *srce = lharray->arraystart.uint8base;
-              uint8 *base = make_array(VAR_UINT8, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = (uint8)(srce[n]+rhint);
-            } else if (rhitem == STACK_UINT8) {
-              int32 *srce = lharray->arraystart.intbase;
-              int32 *base = make_array(VAR_INTWORD, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = (int32)(srce[n]+rhint);
-            } else { /* STACK_INT64 */
-              int64 *srce = lharray->arraystart.int64base;
-              int64 *base = make_array(VAR_INTLONG, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n]+rhint;
-            }
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            int64 *base = make_array(VAR_INTLONG, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n]+rhint;
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            float64 *base = make_array(VAR_FLOAT, lharray);
-            floatvalue = TOFLOAT(rhint);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n]+floatvalue;
-          }
-        }
-        break;
-      case OP_SUB:{      /* <array>-<integer value> */
-          if (lhitem == STACK_INTARRAY) {
-            if (rhitem == STACK_INT64) {
-              int64 *srce = lharray->arraystart.int64base;
-              int64 *base = make_array(VAR_INTLONG, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n]-rhint;
-            } else {
-              int32 *srce = lharray->arraystart.intbase;
-              int32 *base = make_array(VAR_INTWORD, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = (int32)(srce[n]-rhint);
-            }
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            if (rhitem == STACK_INT) {
-              uint8 *srce = lharray->arraystart.uint8base;
-              uint8 *base = make_array(VAR_UINT8, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = (uint8)(srce[n]-rhint);
-            } else if (rhitem == STACK_UINT8) {
-              int32 *srce = lharray->arraystart.intbase;
-              int32 *base = make_array(VAR_INTWORD, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = (int32)(srce[n]-rhint);
-            } else { /* STACK_INT64 */
-              int64 *srce = lharray->arraystart.int64base;
-              int64 *base = make_array(VAR_INTLONG, lharray);
-              for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n]-rhint;
-            }
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            int64 *base = make_array(VAR_INTLONG, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] - rhint;
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            float64 *base = make_array(VAR_FLOAT, lharray);
-            floatvalue = TOFLOAT(rhint);
-            for (n = 0; n < lharray->arrsize; n++) {
-              base[n] = (float64)((float80)srce[n] - (float80)floatvalue);
-            }
-          }
-        }
-        break;
-      case OP_MUL: {        /* <array>*<integer value> */
-          if (lhitem == STACK_INTARRAY) {                     /* <int array>*<intX> */
-            int32 *srce;
-            if (rhitem == STACK_INT64) {
-              int64 *base = make_array(VAR_INTLONG, lharray);
-              srce = lharray->arraystart.intbase;
-              for (n = 0; n < lharray->arrsize; n++) base[n]=i64mulwithtest(srce[n], rhint);
-            } else { /* STACK_INT and STACK_UINT8 */
-              int32 *base = make_array(VAR_INTWORD, lharray);
-              srce = lharray->arraystart.intbase;
-              for (n = 0; n < lharray->arrsize; n++) base[n] = i32mulwithtest(srce[n], rhint);
-            }
-          } else if (lhitem == STACK_UINT8ARRAY) {                    /* <int array>*<intX> */
-            uint8 *srce;
-            if (rhitem == STACK_INT) {
-              int32 *base = make_array(VAR_INTWORD, lharray);
-              srce = lharray->arraystart.uint8base;
-              for (n = 0; n < lharray->arrsize; n++) base[n] = i32mulwithtest(srce[n], rhint);
-            } else if (rhitem == STACK_INT64) {
-              int64 *base = make_array(VAR_INTLONG, lharray);
-              srce = lharray->arraystart.uint8base;
-              for (n = 0; n < lharray->arrsize; n++) base[n] = i64mulwithtest(srce[n], rhint);
-            } else { /* STACK_UINT8 */
-              uint8 *base = make_array(VAR_UINT8, lharray);
-              srce = lharray->arraystart.uint8base;
-              for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n]*rhint;
-            }
-          } else if (lhitem == STACK_INT64ARRAY) {            /* <int64 array>*<intX> */
-            int64 *srce = lharray->arraystart.int64base;
-            int64 *base = make_array(VAR_INTLONG, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = i64mulwithtest(srce[n], rhint);
-          } else {    /* <float array>*<integer> */
-            float64 *srce = lharray->arraystart.floatbase;
-            float64 *base = make_array(VAR_FLOAT, lharray);
-            floatvalue = TOFLOAT(rhint);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fmulwithtest(srce[n], floatvalue);
-          }
-        }
-        break;
-      case OP_DIV: {    /* <array>/<float value> */
-          float64 *base = make_array(VAR_FLOAT, lharray);
-          if (lhitem == STACK_INTARRAY) {
-            int32 *srce = lharray->arraystart.intbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            uint8 *srce = lharray->arraystart.uint8base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fdivwithtest(srce[n], floatvalue);
-          }
-        }
-        break;
-      case OP_MOD: {        /* <array> MOD <integer value> */
-          if (lhitem == STACK_INTARRAY) {                             /* <int32 array> MOD <integer value> */
-            int32 *srce = lharray->arraystart.intbase;
-            int32 *base = make_array(VAR_INTWORD, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] % rhint;
-          } else if (lhitem == STACK_UINT8ARRAY) {                    /* <uint8 array> MOD <integer value> */
-            uint8 *srce = lharray->arraystart.uint8base;
-            uint8 *base = make_array(VAR_UINT8, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] % rhint;
-          } else if (lhitem == STACK_INT64ARRAY) {                    /* <int64 array> MOD <integer value> */
-            int64 *srce = lharray->arraystart.int64base;
-            int64 *base = make_array(VAR_INTLONG, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] % rhint;
-          } else {                                                    /* <float array> MOD <integer value> */
-            float64 *srce = lharray->arraystart.floatbase;
-            int64 *base = make_array(VAR_INTLONG, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOINT64(srce[n]) % rhint;
-          }
-        }
-        break;
-      case OP_INTDIV: {        /* <array> DIV <integer value> */
-          if (lhitem == STACK_INTARRAY) {             /* <integer array> DIV <integer value> */
-            int32 *srce = lharray->arraystart.intbase;
-            int32 *base = make_array(VAR_INTWORD, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] / rhint;
-          } else if (lhitem == STACK_UINT8ARRAY) {    /* <integer array> DIV <integer value> */
-            uint8 *srce = lharray->arraystart.uint8base;
-            uint8 *base = make_array(VAR_UINT8, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] / rhint;
-          } else if (lhitem == STACK_INT64ARRAY) {    /* <integer array> DIV <integer value> */
-            int64 *srce = lharray->arraystart.int64base;
-            int64 *base = make_array(VAR_INTLONG, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] / rhint;
-          } else {    /* <float array> DIV <integer value> */
-            float64 *srce = lharray->arraystart.floatbase;
-            int64 *base = make_array(VAR_INTLONG, lharray);
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOINT64(srce[n]) / rhint;
-          }
-        }
-        break;
-    }
-  } else if ((lhitem == STACK_FATEMP) && isBasicArith(oper)) {
-    basicarray lharray = pop_arraytemp();
-    float64 *base = lharray.arraystart.floatbase;
-    floatvalue = TOFLOAT(rhint);
-    int32 n;
-    switch(oper) {
-      case OP_ADD: /* <float array>+<integer value> */
-          for (n = 0; n < lharray.arrsize; n++) base[n]+=floatvalue;
-        break;
-      case OP_SUB: /* <float array>-<integer value> */
-          for (n = 0; n < lharray.arrsize; n++) base[n] -= floatvalue;
-        break;
-      case OP_MUL: /* <float array>*<integer value> */
-          for (n = 0; n < lharray.arrsize; n++) base[n]=fmulwithtest(base[n], floatvalue);
-        break;
-      case OP_DIV: /* <float array>/<integer value> */
-          for (n = 0; n < lharray.arrsize; n++) base[n] = fdivwithtest(base[n], floatvalue);
-        break;
-    }
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
+  } else {
+    if (rhitem == STACK_INT64) push_int64(rhint);
+    else push_int(rhint);
+    eval_array(oper);
+  }
   DEBUGFUNCMSGOUT;
 }
 
@@ -1901,135 +2042,10 @@ static void core_eval_fv_op(int oper) {
       case OP_MOD: push_int(pop_anynum64() % TOINT64(floatvalue)); break;
       case OP_INTDIV: push_int(pop_anynum64() / TOINT64(floatvalue)); break;
     }
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    int32 n;
-    switch(oper) {
-      case OP_ADD: {        /* <array>+<float value> */
-          float64 *base = make_array(VAR_FLOAT, lharray);
-          if (lhitem == STACK_INTARRAY) {
-            int32 *srce = lharray->arraystart.intbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOFLOAT(srce[n])+floatvalue;
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            uint8 *srce = lharray->arraystart.uint8base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOFLOAT(srce[n])+floatvalue;
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOFLOAT(srce[n])+floatvalue;
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n]+floatvalue;
-          }
-        }
-        break;
-      case OP_SUB: {    /* <array>-<float value> */
-          float64 *base = make_array(VAR_FLOAT, lharray);
-          if (lhitem == STACK_INTARRAY) {
-            int32 *srce = lharray->arraystart.intbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOFLOAT(srce[n]) - floatvalue;
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            uint8 *srce = lharray->arraystart.uint8base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOFLOAT(srce[n]) - floatvalue;
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOFLOAT(srce[n]) - floatvalue;
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] - floatvalue;
-          }
-        }
-        break;
-      case OP_MUL: {        /* <array>*<float value> */
-          float64 *base = make_array(VAR_FLOAT, lharray);
-          if (lhitem == STACK_INTARRAY) {
-            int32 *srce = lharray->arraystart.intbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fmulwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            uint8 *srce = lharray->arraystart.uint8base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fmulwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fmulwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fmulwithtest(srce[n], floatvalue);
-          }
-        }
-        break;
-      case OP_DIV: {    /* <array>/<float value> */
-          float64 *base = make_array(VAR_FLOAT, lharray);
-          if (lhitem == STACK_INTARRAY) {
-            int32 *srce = lharray->arraystart.intbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            uint8 *srce = lharray->arraystart.uint8base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(srce[n]), floatvalue);
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = fdivwithtest(srce[n], floatvalue);
-          }
-        }
-        break;
-      case OP_MOD: {    /* <array> MOD <float value> */
-          int64 *base = make_array(VAR_INTLONG, lharray);
-          int64 intvalue = TOINT64(floatvalue);
-          if (lhitem == STACK_INTARRAY) {
-            int32 *srce = lharray->arraystart.intbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] % intvalue;
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            uint8 *srce = lharray->arraystart.uint8base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] % intvalue;
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] % intvalue;
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOINT64(srce[n]) % intvalue;
-          }
-        }
-        break;
-      case OP_INTDIV: {    /* <array> DIV <float value> */
-          int64 *base = make_array(VAR_INTLONG, lharray);
-          int64 intvalue = TOINT64(floatvalue);
-          if (lhitem == STACK_INTARRAY) {
-            int32 *srce = lharray->arraystart.intbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] / intvalue;
-          } else if (lhitem == STACK_UINT8ARRAY) {
-            uint8 *srce = lharray->arraystart.uint8base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] / intvalue;
-          } else if (lhitem == STACK_INT64ARRAY) {
-            int64 *srce = lharray->arraystart.int64base;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = srce[n] / intvalue;
-          } else {
-            float64 *srce = lharray->arraystart.floatbase;
-            for (n = 0; n < lharray->arrsize; n++) base[n] = TOINT64(srce[n]) / intvalue;
-          }
-        }
-        break;
-    }
-  } else if ((lhitem == STACK_FATEMP && isBasicArith(oper))) {
-    basicarray lharray = pop_arraytemp();
-    float64 *base = lharray.arraystart.floatbase;
-    int32 n;
-    switch(oper) {
-      case OP_ADD:    /* <float array>+<float value> */
-        for (n = 0; n < lharray.arrsize; n++) base[n]+=floatvalue;
-        break;
-      case OP_SUB:    /* <float array>-<float value> */
-        for (n = 0; n < lharray.arrsize; n++) base[n] -= floatvalue;
-        break;
-      case OP_MUL:    /* <float array>*<float value> */
-        for (n = 0; n < lharray.arrsize; n++) base[n]*=floatvalue;
-        break;
-      case OP_DIV:    /* <float array>/<float value> */
-        for (n = 0; n < lharray.arrsize; n++) base[n] = fdivwithtest(base[n], floatvalue);
-        break;
-    }
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
+  } else {
+    push_float(floatvalue);
+    eval_array(oper);
+  }
 }
 
 /*
@@ -2066,28 +2082,10 @@ static void eval_svplus(void) {
     }
     if (rhitem == STACK_STRTEMP) free_string(rhstring);
     push_strtemp(newlen, cp);
-  } else if (lhitem == STACK_STRARRAY) {        /* <array>+<string> */
-    basicarray *lharray;
-    basicstring *base, *srce;
-    int32 n;
-    if (rhstring.stringlen == 0) return;        /* Do nothing if right-hand string is of zero length */
-    lharray = pop_array();
-    srce = lharray->arraystart.stringbase;
-    base = make_array(VAR_STRINGDOL, lharray);
-    for (n = 0; n < lharray->arrsize; n++) {               /* Append right hand string to each element of string array */
-      newlen = srce[n].stringlen+rhstring.stringlen;
-      if (newlen > MAXSTRING) {
-        DEBUGFUNCMSGOUT;
-        error(ERR_STRINGLEN);
-        return;
-      }
-      cp = alloc_string(newlen);
-      memmove(cp, srce[n].stringaddr, srce[n].stringlen);
-      memmove(cp+srce[n].stringlen, rhstring.stringaddr, rhstring.stringlen);
-      base[n].stringaddr = cp;
-      base[n].stringlen = newlen;
-    }
-    if (rhitem == STACK_STRTEMP) free_string(rhstring);
+  } else if (lhitem == STACK_STRARRAY || lhitem == STACK_SATEMP) {      /* <array>+<string> */
+    if (rhitem == STACK_STRTEMP) push_strtemp(rhstring.stringlen, rhstring.stringaddr);
+    else push_string(rhstring);
+    eval_strarray();
   } else want_string();
   DEBUGFUNCMSGOUT;
 }
@@ -2097,719 +2095,80 @@ static void eval_svplus(void) {
 ** a 32-bit integer array. All versions of the operator are dealt with
 ** by this function
 */
-static void eval_iaplus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int32 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.intbase;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT || lhitem == STACK_UINT8) {
-    int32 lhint32 = pop_anyint();
-    int32 *base = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint32+rhsrce[n];
-  } else if (lhitem == STACK_INT64) {
-    int64 lhint64 = pop_int64();
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint64+rhsrce[n];
-  } else if (lhitem == STACK_FLOAT) {   /* <float>+<int array> */
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_float();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = floatvalue+TOFLOAT(rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>+<int array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>+<int array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int64 array>+<int array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>+<int array> */
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+TOFLOAT(rhsrce[n]);
-    } 
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>+<int array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n]+=TOFLOAT(rhsrce[n]);
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iaplus eval_arrayplus
 
 /*
 ** 'eval_iu8aplus' deals with addition when the right-hand operand is
 ** an unsigned 8-bit integer array. All versions of the operator are
 ** dealt with by this function
 */
-static void eval_iu8aplus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  uint8 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.uint8base;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT) {
-    int32 lhint32 = pop_int();
-    int32 *base = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint32+rhsrce[n];
-  } else if (lhitem == STACK_UINT8) {
-    int32 lhint32 = pop_uint8();
-    uint8 *base = make_array(VAR_UINT8, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint32+rhsrce[n];
-  } else if (lhitem == STACK_INT64) {
-    int64 lhint64 = pop_int64();
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint64+rhsrce[n];
-  } else if (lhitem == STACK_FLOAT) {   /* <float>+<int array> */
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_float();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = floatvalue+TOFLOAT(rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>+<uint8 array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>+<uint8 array> */
-      uint8 *base = make_array(VAR_UINT8, rharray);
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int64 array>+<uint8 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>+<uint8 array> */
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+TOFLOAT(rhsrce[n]);
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>+<int array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n]+=TOFLOAT(rhsrce[n]);
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iu8aplus eval_arrayplus
 
 /*
 ** 'eval_iaplus' deals with addition when the right-hand operand is
 ** a 64-bit integer array. All versions of the operator are dealt with
 ** by this function
 */
-static void eval_i64aplus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int64 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.int64base;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISINT) {
-    int64 lhint=pop_anyint();
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint+rhsrce[n];
-  } else if (lhitem == STACK_FLOAT) {   /* <float>+<int array> */
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_float();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = floatvalue+TOFLOAT(rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>+<int64 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>+<int64 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);;
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int64 array>+<int64 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>+<int64 array> */
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+TOFLOAT(rhsrce[n]);
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>+<int array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n]+=TOFLOAT(rhsrce[n]);
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_i64aplus eval_arrayplus
 
 /*
 ** 'eval_faplus' deals with addition when the right-hand operand is
 ** a floating point array. All versions of the operator are dealt with
 ** by this function
 */
-static void eval_faplus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  float64 *base, *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.floatbase;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {   /* <int or float>+<float array> or <uint8>+<float array> */
-    floatvalue = pop_anynumfp();
-    base = make_array(VAR_FLOAT, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = floatvalue+rhsrce[n];
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_FLOAT, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>+<float array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = TOFLOAT(lhsrce[n])+rhsrce[n];
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>+<float array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = TOFLOAT(lhsrce[n])+rhsrce[n];
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int64 array>+<float array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = TOFLOAT(lhsrce[n])+rhsrce[n];
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>+<float array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n]+rhsrce[n];
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>+<float array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n]+=rhsrce[n];
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'eval_saplus' deals with addition when the right-hand operand is
-** a string array. All versions of the operator are dealt with
-** by this function
-*/
-static void eval_saplus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n, newlen ;
-  basicstring *base, *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.stringbase;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_STRING || lhitem == STACK_STRTEMP) {
-    char *cp;
-    basicstring lhstring = pop_string();
-    if (lhstring.stringlen == 0) {      /* Do nothing if left-hand string is of zero length */
-      push_array(rharray, VAR_STRINGDOL);
-      return;
-    }
-    base = make_array(VAR_STRINGDOL, rharray);
-    for (n = 0; n < rharray->arrsize; n++) {               /* Prepend left-hand string to each element of string array */
-      newlen = rhsrce[n].stringlen + lhstring.stringlen;
-      if (newlen > MAXSTRING) {
-        DEBUGFUNCMSGOUT;
-        error(ERR_STRINGLEN);
-        return;
-      }
-      cp = alloc_string(newlen);
-      memmove(cp, lhstring.stringaddr, lhstring.stringlen);
-      memmove(cp + lhstring.stringlen, rhsrce[n].stringaddr, rhsrce[n].stringlen);
-      base[n].stringaddr = cp;
-      base[n].stringlen = newlen;
-    }
-    if (lhitem == STACK_STRTEMP) free_string(lhstring);
-  } else if (lhitem == STACK_STRARRAY) {  /* <string array>+<string array> */
-    char *cp;
-    basicarray *lharray = pop_array();
-    basicstring *lhsrce = lharray->arraystart.stringbase;
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_STRINGDOL, rharray);
-    for (n = 0; n < rharray->arrsize; n++) {               /* Prepend left-hand string to each element of string array */
-      newlen = lhsrce[n].stringlen + rhsrce[n].stringlen;
-      if (newlen > MAXSTRING) {
-        DEBUGFUNCMSGOUT;
-        error(ERR_STRINGLEN);
-        return;
-      }
-      cp = alloc_string(newlen);
-      memmove(cp, lhsrce[n].stringaddr, lhsrce[n].stringlen);
-      memmove(cp + lhsrce[n].stringlen, rhsrce[n].stringaddr, rhsrce[n].stringlen);
-      base[n].stringaddr = cp;
-      base[n].stringlen = newlen;
-    }
-  } else if (lhitem == STACK_SATEMP) {    /* <string array>+<string array> */
-    char *cp;
-    basicarray lharray = pop_arraytemp();
-    basicstring *lhsrce = lharray.arraystart.stringbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) {               /* Concatenate left-hand and right-hand strings of each array element */
-      newlen = lhsrce[n].stringlen + rhsrce[n].stringlen;
-      if (newlen > MAXSTRING) {
-        DEBUGFUNCMSGOUT;
-        error(ERR_STRINGLEN);
-        return;
-      }
-      cp = resize_string(lhsrce[n].stringaddr, lhsrce[n].stringlen, newlen);
-      memmove(cp + lhsrce[n].stringlen, rhsrce[n].stringaddr, rhsrce[n].stringlen);
-      lhsrce[n].stringaddr = cp;
-      lhsrce[n].stringlen = newlen;
-    }
-    push_arraytemp(&lharray, VAR_STRINGDOL);
-  } else want_string();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_faplus eval_arrayplus
 
 /*
 ** 'eval_iaminus' deals with subtraction when the right-hand operand is
 ** a 32-bit integer array. All versions of the operator are dealt with
 ** by this function
 */
-static void eval_iaminus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int32 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.intbase;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT || lhitem == STACK_UINT8) {                   /* <int>-<int array> */
-    int32 lhint = pop_anyint();
-    int32 *base = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint - rhsrce[n];
-  } else if (lhitem == STACK_INT64) {           /* <int64>-<int array> */
-    int64 lhint = pop_int64();
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint - rhsrce[n];
-  } else if (lhitem == STACK_FLOAT) {           /* <float>-<int array> */
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_float();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = floatvalue - TOFLOAT(rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>-<int array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>-<int array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int64 array>-<int array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>-<int array> */
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - TOFLOAT(rhsrce[n]);
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>-<int array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] -= TOFLOAT(rhsrce[n]);
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iaminus eval_arrayminus
 
 /*
 ** 'eval_iu8aminus' deals with subtraction when the right-hand operand is
 ** an unsigned 8-bit integer array. All versions of the operator are
 ** dealt with by this function
 */
-static void eval_iu8aminus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  uint8 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.uint8base;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT) {                    /* <int>-<uint8 array> */
-    int32 lhint = pop_int();
-    int32 *base = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint - rhsrce[n];
-  } else if (lhitem == STACK_UINT8) {           /* <uint8>-<uint8 array> */
-    uint8 lhint = pop_uint8();
-    uint8 *base = make_array(VAR_UINT8, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint - rhsrce[n];
-  } else if (lhitem == STACK_INT64) {           /* <int64>-<uint8 array> */
-    int64 lhint = pop_int64();
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint - rhsrce[n];
-  } else if (lhitem == STACK_FLOAT) {           /* <float>-<uint8 array> */
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_float();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = floatvalue - TOFLOAT(rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>-<uint8 array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>-<uint8 array> */
-      uint8 *base = make_array(VAR_INTWORD, rharray);
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int64 array>-<uint8 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>-<uint8 array> */
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - TOFLOAT(rhsrce[n]);
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>-<uint8 array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] -= TOFLOAT(rhsrce[n]);
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iu8aminus eval_arrayminus
 
 /*
 ** 'eval_ia64minus' deals with subtraction when the right-hand operand is
 ** a 64-bit integer array. All versions of the operator are dealt with
 ** by this function
 */
-static void eval_i64aminus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int64 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.int64base;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISINT) {                   /* <any int>-<int64 array> */
-    int64 lhint = pop_anyint();
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = lhint - rhsrce[n];
-  } else if (lhitem == STACK_FLOAT) {           /* <float>-<int64 array> */
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_float();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = floatvalue - TOFLOAT(rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>-<int64 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>-<int64 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int array>-<int64 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>-<int64 array> */
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - TOFLOAT(rhsrce[n]);
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>-<int64 array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] -= TOFLOAT(rhsrce[n]);
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_i64aminus eval_arrayminus
 
 /*
 ** 'eval_faminus' deals with subtraction when the right-hand operand is
 ** a floating point array. All versions of the operator are dealt with
 ** by this function
 */
-static void eval_faminus(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  float64 *base, *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.floatbase;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {   /* <int or float>-<float array> or <uint8>-<float array> */
-    floatvalue = pop_anynumfp();
-    base = make_array(VAR_FLOAT, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = floatvalue - rhsrce[n];
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_FLOAT, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int array>+<float array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = TOFLOAT(lhsrce[n]) - rhsrce[n];
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <uint8 array>+<float array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = TOFLOAT(lhsrce[n]) - rhsrce[n];
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array>+<float array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = TOFLOAT(lhsrce[n]) - rhsrce[n];
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array>-<float array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = lhsrce[n] - rhsrce[n];
-    }
-  } else if (lhitem == STACK_FATEMP) {                          /* <float array>-<float array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] -= rhsrce[n];
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_faminus eval_arrayminus
 
 /*
 ** 'eval_iamul' handles multiplication where the right-hand operand is
 ** a 32-bit integer array
 */
-static void eval_iamul(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int32 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.intbase;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT || lhitem == STACK_UINT8) {   /* <int32/uint8 value>*<integer array> */
-    int32 *base = make_array(VAR_INTWORD, rharray);
-    int32 lhint = pop_anyint();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = i32mulwithtest(lhint, rhsrce[n]);
-  } else if (lhitem == STACK_INT64) {                   /* <int64 value>*<integer array> */
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    int64 lhint64=pop_int64();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = i64mulwithtest(lhint64, rhsrce[n]);
-  } else if (lhitem == STACK_FLOAT) {                   /* <float>*<int array> */
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_float();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(floatvalue, TOFLOAT(rhsrce[n]));
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {                /* <int array>*<int array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i32mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {              /* <uint8 array>*<int array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i32mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {              /* <int64 array>*<int array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>*<int array> */
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>*<int array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] = fmulwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iamul eval_arraymul
 
 /*
 ** 'eval_iu8amul' handles multiplication where the right-hand operand is
 ** an unsigned 8-bit integer array
 */
-static void eval_iu8amul(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  uint8 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.uint8base;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT || lhitem == STACK_UINT8) {   /* <int32/uint8 value>*<uint8 array> */
-    int32 *base = make_array(VAR_INTWORD, rharray);
-    int32 lhint = pop_anyint();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = i32mulwithtest(lhint, rhsrce[n]);
-  } else if (lhitem == STACK_INT64) {                   /* <int64 value>*<uint8 array> */
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    int64 lhint64 = pop_int64();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = i64mulwithtest(lhint64, rhsrce[n]);
-  } else if (lhitem == STACK_FLOAT) {                   /* <float>*<uint8 array> */
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_float();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(floatvalue, TOFLOAT(rhsrce[n]));
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {                /* <int array>*<uint8 array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i32mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {              /* <uint8 array>*<uint8 array> */
-      int32 *base = make_array(VAR_INTWORD, rharray);
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i32mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {              /* <int64 array>*<uint8 array> */
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>*<uint8 array> */
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>*<uint8 array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] = fmulwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iu8amul eval_arraymul
 
 /*
 ** 'eval_i64amul' handles multiplication where the right-hand operand is
 ** a 64-bit integer array
 */
-static void eval_i64amul(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int64 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.int64base;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISINT) {   /* <int32/uint8 value>*<int64 array> */
-    int64 lhint64 = pop_anyint();
-    int64 *base = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = i64mulwithtest(lhint64, rhsrce[n]);
-  } else if (lhitem == STACK_FLOAT) {   /* <float>*<int64 array> */
-    floatvalue = pop_float();
-    float64 *base = make_array(VAR_FLOAT, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(floatvalue, TOFLOAT(rhsrce[n]));
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>*<int64 array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>*<int64 array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int64 array>*<int64 array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      int64 *base = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64mulwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>*<int64 array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      float64 *base = make_array(VAR_FLOAT, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>*<int array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] = fmulwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_i64amul eval_arraymul
 
 /*
 ** 'eval_famul' handles multiplication where the right-hand operand is
 ** a floating point array
 */
-static void eval_famul(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  float64 *base, *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.floatbase;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {   /* <int or float>*<float array> */
-    floatvalue = pop_anynumfp();
-    base = make_array(VAR_FLOAT, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(floatvalue, rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_FLOAT, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array>*<float array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(TOFLOAT(lhsrce[n]), rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <uint8 array>*<float array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(TOFLOAT(lhsrce[n]), rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array>*<float array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fmulwithtest(lhsrce[n], rhsrce[n]);
-    }
-  } else if (lhitem == STACK_FATEMP) {          /* <float array>*<float array> */
-    float64 *lhsrce;
-    basicarray lharray = pop_arraytemp();
-    check_arrays(&lharray, rharray);
-    lhsrce = lharray.arraystart.floatbase;
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] = fmulwithtest(lhsrce[n], rhsrce[n]);
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_famul eval_arraymul
 
 #define ROW 0
 #define COLUMN 1
@@ -3010,574 +2369,74 @@ static void eval_fmmul(void) {
 ** 'eval_iadiv' handles floating point division where the right-hand operand
 ** is a 32-bit integer array
 */
-static void eval_iadiv(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int32 *rhsrce;
-  float64 *base;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.intbase;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {                                     /* <any number>/<integer array> */
-    base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_anynumfp();
-    for (n = 0; n < rharray->arrsize; n++) base[n]=fdivwithtest(floatvalue, TOFLOAT(rhsrce[n]));
-  }
-  else
-  if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_FLOAT, rharray);
-    if (lhitem == STACK_INTARRAY) {                       /* <int array>/<int array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_UINT8ARRAY) {              /* <uint8 array>/<int array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_INT64ARRAY) {              /* <int64 array>/<int array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_FLOATARRAY) {              /* <float array>/<int array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    }
-  } else if (lhitem == STACK_FATEMP) {                    /* <float array>/<int array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] = fdivwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iadiv eval_arraydiv
 
 /*
 ** 'eval_iu8adiv' handles floating point division where the right-hand operand
 ** is an unsigned 8-bit integer array
 */
-static void eval_iu8adiv(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  uint8 *rhsrce;
-  float64 *base;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.uint8base;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {                                     /* <any number>/<integer array> */
-    base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_anynumfp();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(floatvalue, TOFLOAT(rhsrce[n]));
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_FLOAT, rharray);
-    if (lhitem == STACK_INTARRAY) {                       /* <int array>/<int array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_UINT8ARRAY) {              /* <uint8 array>/<int array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_INT64ARRAY) {              /* <int64 array>/<int array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_FLOATARRAY) {              /* <float array>/<int array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    }
-  } else if (lhitem == STACK_FATEMP) {                    /* <float array>/<int array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] = fdivwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iu8adiv eval_arraydiv
 
 /*
 ** 'eval_i64adiv' handles floating point division where the right-hand operand
 ** is a 64-bit integer array
 */
-static void eval_i64adiv(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int64 *rhsrce;
-  float64 *base;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.int64base;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {                                           /* <any number>/<int64 array> */
-    base = make_array(VAR_FLOAT, rharray);
-    floatvalue = pop_anynumfp();
-    for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(floatvalue, TOFLOAT(rhsrce[n]));
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_FLOAT, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int array>/<int64 array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <uint8 array>/<int64 array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array>/<int64 array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), TOFLOAT(rhsrce[n]));
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array>/<int64 array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    }
-  } else if (lhitem == STACK_FATEMP) {                          /* <float array>/<int64 array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] = fdivwithtest(lhsrce[n], TOFLOAT(rhsrce[n]));
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_i64adiv eval_arraydiv
 
 /*
 ** 'eval_fadiv' handles floating point division where the right-hand operand
 ** is a floating point array
 */
-static void eval_fadiv(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  float64 *base, *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.floatbase;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {                                           /* <int32/float value>/<float array> */
-    floatvalue = pop_anynumfp();
-    base = make_array(VAR_FLOAT, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(floatvalue, rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_FLOAT, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int array>/<float array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <int array>/<float array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array>/<float array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(TOFLOAT(lhsrce[n]), rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array>/<float array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = fdivwithtest(lhsrce[n], rhsrce[n]);
-    }
-  } else if (lhitem == STACK_FATEMP) {                          /* <float array>/<float array> */
-    basicarray lharray = pop_arraytemp();
-    float64 *lhsrce = lharray.arraystart.floatbase;
-    check_arrays(&lharray, rharray);
-    for (n = 0; n < rharray->arrsize; n++) lhsrce[n] = fdivwithtest(lhsrce[n], rhsrce[n]);
-    push_arraytemp(&lharray, VAR_FLOAT);
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_fadiv eval_arraydiv
 
 /*
 ** 'eval_iaintdiv' handles the integer division operator when the
 ** right-hand operand is a 32-bit integer array
 */
-static void eval_iaintdiv(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int32 *base, *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.intbase;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {   /* <value> DIV <int32 array> */
-    int64 lhint64, *base64;
-    lhint64 = pop_anynum64();
-    base64 = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhint64, rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int32 array> DIV <int32 array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      base = make_array(VAR_INTWORD, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i32divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <uint8 array> DIV <int32 array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      base = make_array(VAR_INTWORD, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i32divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array> DIV <int32 array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      int64 *base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array> DIV <int32 array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      int64 *base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(TOINT64(lhsrce[n]), rhsrce[n]);
-    }
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iaintdiv eval_arrayintdiv
 
 /*
 ** 'eval_iu8aintdiv' handles the integer division operator when the
 ** right-hand operand is an unsigned 8-bit integer array
 */
-static void eval_iu8aintdiv(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int64 *base64;
-  int32 *base32;
-  uint8 *base8;
-  uint8 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.uint8base;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT) {                                    /* <int32> DIV <uint8 array> */
-    int32 lhint = pop_int();
-    base32 = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base32[n] = i32divwithtest(lhint, rhsrce[n]);
-  } else  if (lhitem == STACK_UINT8) {                          /* <uint8> DIV <uint8 array> */
-    uint8 lhint = pop_uint8();
-    base8 = make_array(VAR_UINT8, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base8[n] = i32divwithtest(lhint, rhsrce[n]);
-  } else if (lhitem == STACK_INT64 || lhitem == STACK_FLOAT) {  /* <int64/float> DIV <uint8 array> */
-    int64 lhint64 = pop_anynum64();
-    base64 = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhint64, rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-      basicarray *lharray = pop_array();
-      check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int32 array> DIV <uint8 array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      base32 = make_array(VAR_INTWORD, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base32[n] = i32divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <uint8 array> DIV <uint8 array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      base8 = make_array(VAR_UINT8, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base8[n] = i32divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array> DIV <uint8 array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array> DIV <uint8 array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(TOINT64(lhsrce[n]), rhsrce[n]);
-    }
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iu8aintdiv eval_arrayintdiv
 
 /*
 ** 'eval_i64aintdiv' handles the integer division operator when the
 ** right-hand operand is a 64-bit integer array
 */
-static void eval_i64aintdiv(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int64 *base64, *rhsrce;
-  int32 *base32;
-  uint8 *base8;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.int64base;
-  lhitem = GET_TOPITEM;
-  if ((lhitem == STACK_INT64) || (lhitem == STACK_FLOAT)) {                     /* <value> DIV <int64 array> */
-    int64 lhint64 = pop_anynum64();
-    base64 = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhint64, rhsrce[n]);
-  } else if (lhitem == STACK_INT) {                     /* <value> DIV <int64 array> */
-    int32 lhint = pop_anyint();
-    base32 = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base32[n] = i64divwithtest(lhint, rhsrce[n]);
-  } else if (lhitem == STACK_UINT8) {                   /* <value> DIV <int64 array> */
-    int32 lhint = pop_anyint();
-    base8 = make_array(VAR_UINT8, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base8[n] = i64divwithtest(lhint, rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int32 array> DIV <int64 array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      base32 = make_array(VAR_INTWORD, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base32[n] = i64divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <uint8 array> DIV <int64 array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      base8 = make_array(VAR_UINT8, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base8[n] = i64divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array> DIV <int64 array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array> DIV <int64 array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhsrce[n], rhsrce[n]);
-    }
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_i64aintdiv eval_arrayintdiv
 
 /*
 ** 'eval_faintdiv' handles the integer division operator when the
 ** right-hand operand is a floating point array
 */
-static void eval_faintdiv(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 *base32, n;
-  int64 *base64;
-  uint8 *base8;
-  float64 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.floatbase;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT) {            /* <int32> DIV <float array> */
-    int32 lhint = pop_int();
-    base32 = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base32[n] = i64divwithtest(lhint, TOINT64(rhsrce[n]));
-  } else if (lhitem == STACK_UINT8) {           /* <uint8> DIV <float array> */
-    int32 lhint = pop_uint8();
-    base8 = make_array(VAR_UINT8, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base8[n] = i64divwithtest(lhint, TOINT64(rhsrce[n]));
-  } else if (lhitem == STACK_INT64 || lhitem == STACK_FLOAT) {  /* <int64/float> DIV <float array> */
-    int64 lhint = pop_anynum64();
-    base64 = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhint, TOINT64(rhsrce[n]));
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int array> DIV <float array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      base32 = make_array(VAR_INTWORD, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base32[n] = i64divwithtest(lhsrce[n], TOINT64(rhsrce[n]));
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <uint8 array> DIV <float array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      base8 = make_array(VAR_UINT8, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base8[n] = i64divwithtest(lhsrce[n], TOINT64(rhsrce[n]));
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array> DIV <float array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(lhsrce[n], TOINT64(rhsrce[n]));
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array> DIV <float array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64divwithtest(TOINT64(lhsrce[n]), TOINT64(rhsrce[n]));
-    }
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_faintdiv eval_arrayintdiv
 
 /*
 ** 'eval_iamod' carries out the integer remainder operator when the right-hand
 ** operand is a 32-bit integer array.
 */
-static void eval_iamod(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  int32 *base, *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.intbase;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {     /* <value> MOD <integer array> */
-    int32 lhint = pop_anynum32();
-    base = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = i32modwithtest(lhint, rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_INTWORD, rharray);
-    if (lhitem == STACK_INTARRAY) {                       /* <int32 array> MOD <integer array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i32modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {              /* <uint8 array> MOD <integer array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i32modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {              /* <int64 array> MOD <integer array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {              /* <float array> MOD <integer array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64modwithtest(TOINT64(lhsrce[n]), rhsrce[n]);
-    }
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iamod eval_arraymod
 
 /*
 ** 'eval_iu8amod' carries out the integer remainder operator when the right-hand
 ** operand is an unsigned 8-bit integer array.
 ** This always returns a 32-bit integer array, since MOD results may be negative.
 */
-static void eval_iu8amod(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  uint8 *rhsrce;
-  int32 *base;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.uint8base;
-  lhitem = GET_TOPITEM;
-  if (TOPITEMISNUM) {            /* <value> MOD <uint8 array> */
-    int64 lhint = pop_anynum64();
-    base = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base[n] = i64modwithtest(lhint, rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    base = make_array(VAR_INTWORD, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int32 array> MOD <uint8 array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <uint8 array> MOD <uint8 array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array> MOD <uint8 array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array> MOD <uint8 array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base[n] = i64modwithtest(TOINT64(lhsrce[n]), rhsrce[n]);
-    }
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_iu8amod eval_arraymod
 
 /*
 ** 'eval_i64amod' carries out the integer remainder operator when the right-hand
 ** operand is a 64-bit integer array
 */
-static void eval_i64amod(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 n;
-  uint8 *base8;
-  int32 *base32;
-  int64 *base64, *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.int64base;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT) {            /* <value> MOD <int64 array> */
-    int32 lhint = pop_int();
-    base32 = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base32[n] = i64modwithtest(lhint, rhsrce[n]);
-  } else if (lhitem == STACK_UINT8) {           /* <value> MOD <int64 array> */
-    int32 lhint = pop_uint8();
-    base8 = make_array(VAR_UINT8, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base8[n] = i64modwithtest(lhint, rhsrce[n]);
-  } else if (lhitem == STACK_INT64 || lhitem == STACK_FLOAT) {  /* <value> MOD <int64 array> */
-    int64 lhint = pop_anynum64();
-    base64 = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base64[n] = i64modwithtest(lhint, rhsrce[n]);
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {                        /* <int32 array> MOD <int64 array> */
-      int32 *lhsrce;
-      lhsrce = lharray->arraystart.intbase;
-      base32 = make_array(VAR_INTWORD, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base32[n] = i64modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_UINT8ARRAY) {                      /* <uint8 array> MOD <int64 array> */
-      uint8 *lhsrce;
-      lhsrce = lharray->arraystart.uint8base;
-      base8 = make_array(VAR_UINT8, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base8[n] = i64modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_INT64ARRAY) {                      /* <int64 array> MOD <int64 array> */
-      int64 *lhsrce;
-      lhsrce = lharray->arraystart.int64base;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64modwithtest(lhsrce[n], rhsrce[n]);
-    } else if (lhitem == STACK_FLOATARRAY) {                      /* <float array> MOD <int64 array> */
-      float64 *lhsrce;
-      base64 = make_array(VAR_INTLONG, rharray);
-      lhsrce = lharray->arraystart.floatbase;
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64modwithtest(TOINT64(lhsrce[n]), rhsrce[n]);
-    }
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_i64amod eval_arraymod
 
 /*
 ** 'eval_famod' carries out the integer remainder operator when the right-hand
 ** operand is a floating point array
 */
-static void eval_famod(void) {
-  stackitem lhitem;
-  basicarray *rharray;
-  int32 *base32, n;
-  int64 *base64;
-  uint8 *base8;
-  float64 *rhsrce;
-
-  DEBUGFUNCMSGIN;
-  rharray = pop_array();
-  rhsrce = rharray->arraystart.floatbase;
-  lhitem = GET_TOPITEM;
-  if (lhitem == STACK_INT) {    /* <value> MOD <float array> */
-    int32 lhint = pop_int();
-    base32 = make_array(VAR_INTWORD, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base32[n] = i64modwithtest(lhint, TOINT64(rhsrce[n]));
-  } else if (lhitem == STACK_UINT8) {   /* <value> MOD <float array> */
-    int32 lhint = pop_uint8();
-    base8 = make_array(VAR_UINT8, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base8[n] = i64modwithtest(lhint, TOINT64(rhsrce[n]));
-  } else if (lhitem == STACK_INT64 || lhitem == STACK_FLOAT) {  /* <value> MOD <float array> */
-    int64 lhint = pop_anynum64();
-    base64 = make_array(VAR_INTLONG, rharray);
-    for (n = 0; n < rharray->arrsize; n++) base64[n] = i64modwithtest(lhint, TOINT64(rhsrce[n]));
-  } else if (TOPITEMISNUMARRAY) {
-    basicarray *lharray = pop_array();
-    check_arrays(lharray, rharray);
-    if (lhitem == STACK_INTARRAY) {        /* <int array> MOD <float array> */
-      int32 *lhsrce = lharray->arraystart.intbase;
-      base32 = make_array(VAR_INTWORD, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base32[n] = i64modwithtest(lhsrce[n], TOINT64(rhsrce[n]));
-    } else if (lhitem == STACK_UINT8ARRAY) {      /* <int array> MOD <float array> */
-      uint8 *lhsrce = lharray->arraystart.uint8base;
-      base8 = make_array(VAR_UINT8, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base8[n] = i64modwithtest(lhsrce[n], TOINT64(rhsrce[n]));
-    } else if (lhitem == STACK_INT64ARRAY) {      /* <int64 array> MOD <float array> */
-      int64 *lhsrce = lharray->arraystart.int64base;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64modwithtest(lhsrce[n], TOINT64(rhsrce[n]));
-    } else if (lhitem == STACK_FLOATARRAY) {      /* <float array> MOD <float array> */
-      float64 *lhsrce = lharray->arraystart.floatbase;
-      base64 = make_array(VAR_INTLONG, rharray);
-      for (n = 0; n < rharray->arrsize; n++) base64[n] = i64modwithtest(TOINT64(lhsrce[n]), TOINT64(rhsrce[n]));
-    }
-  } else want_number();
-  DEBUGFUNCMSGOUT;
-}
+#define eval_famod eval_arraymod
 
 /* Replicate the error conditions found in RISC OS BASIC VI
  * (FPA build on RISC OS 3.71).
@@ -4355,8 +3214,8 @@ static void (*opfunctions [21][18])(void) = {
  {eval_badcall,  eval_badcall,  eval_ivplus,    eval_ivplus,   eval_ivplus,
   eval_fvplus,   eval_svplus,   eval_svplus,    eval_iaplus,
   eval_iaplus,   eval_iu8aplus, eval_iu8aplus,  eval_i64aplus,
-  eval_i64aplus, eval_faplus,   eval_faplus,    eval_saplus,
-  eval_saplus},
+  eval_i64aplus, eval_faplus,   eval_faplus,    eval_strarray,
+  eval_strarray},
 /* Subtraction */
  {eval_badcall,  eval_badcall,  eval_ivminus,   eval_ivminus,  eval_ivminus,
   eval_fvminus,  want_number,   want_number,    eval_iaminus,
