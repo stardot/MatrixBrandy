@@ -2626,6 +2626,7 @@ static void assipow_intword(pointers address) {
   DEBUGFUNCMSGIN;
   value = pop_anynumfp();
   result = powl(*address.intaddr,value);
+  if (isnan(result)) error(ERR_ARITHMETIC);     /* As for '^' */
   if ((result > MAXINTVAL) || (result < MININTVAL)) error(ERR_RANGE);
   *address.intaddr=(int32)result;
   DEBUGFUNCMSGOUT;
@@ -2652,6 +2653,7 @@ static void assipow_int64word(pointers address) {
   DEBUGFUNCMSGIN;
   value = pop_anynumfp();
   result = powl(*address.int64addr,value);
+  if (isnan(result)) error(ERR_ARITHMETIC);     /* As for '^' */
   if ((result > MAXINT64VAL) || (result < MININT64VAL)) error(ERR_RANGE);
   *address.int64addr=(int64)result;
   DEBUGFUNCMSGOUT;
@@ -2668,6 +2670,7 @@ static void assipow_float(pointers address) {
   DEBUGFUNCMSGIN;
   value = pop_anynumfp();
   result = powl(*address.floataddr,value);
+  if (isnan(result)) error(ERR_ARITHMETIC);     /* As for '^' */
   if ((result > MAXFLOATVAL) || (result < -MAXFLOATVAL)) error(ERR_RANGE);
   *address.floataddr=(float64)result;
   DEBUGFUNCMSGOUT;
@@ -3261,13 +3264,12 @@ void assign_staticvar(void) {
     }
   } else {      /* Other static variables */
     fvalue = pop_anynumfp();
-    value64 = (int64)fvalue;
-    if ((value64 > MAXINTVAL) || (value64 < MININTVAL)) {
+    if (!(fvalue < MAXINTVAL+1.0 && fvalue > MININTVAL-1.0)) {  /* C does not say what a conversion out of range gives */
       DEBUGFUNCMSGOUT;
       error(ERR_RANGE);
       return;
     }
-    value = (int32)value64;
+    value = (int32)fvalue;
     if (assignop=='=') {
       basicvars.staticvars[varindex].varentry.varinteger = value;
     } else if (assignop==BASTOKEN_PLUSAB) {
