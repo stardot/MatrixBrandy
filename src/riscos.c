@@ -603,7 +603,7 @@ void emulate_setcolnum(int32 background, int32 colnum) {
   regs.r[0] = colnum;
   regs.r[3] = 512;              /* Set text colour */
   regs.r[4] = 0;
-  if (background) regs.r[3] = 128;      /* Set background colour */
+  if (background) regs.r[3] |= 128;     /* Set background colour */
   oserror = _kernel_swi(ColourTrans_SetColour, &regs, &regs);
   if (oserror != NIL) error(ERR_CMDFAIL, oserror->errmess);
 }
