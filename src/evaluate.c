@@ -592,7 +592,12 @@ static void push_oneparm(formparm *fp, int32 parmno, char *procname) {
     else {
       save_int(fp->parameter, basicvars.memory[fp->parameter.address.offset]);
     }
-    basicvars.memory[fp->parameter.address.offset] = parmtype == STACK_INT ? intparm : TOINT(floatparm);
+    switch(parmtype) {
+      case STACK_INT:   basicvars.memory[fp->parameter.address.offset] = intparm; break;
+      case STACK_UINT8: basicvars.memory[fp->parameter.address.offset] = uint8parm; break;
+      case STACK_INT64: basicvars.memory[fp->parameter.address.offset] = int64parm; break;
+      default:          basicvars.memory[fp->parameter.address.offset] = TOINT(floatparm);
+    }
     break;
   case VAR_INTWORDPTR:  /* Indirect word-sized integer */
     if (isreturn)
@@ -600,7 +605,25 @@ static void push_oneparm(formparm *fp, int32 parmno, char *procname) {
     else {
       save_int(fp->parameter, get_integer(fp->parameter.address.offset));
     }
-    store_integer(fp->parameter.address.offset, parmtype == STACK_INT ? intparm : TOINT(floatparm));
+    switch(parmtype) {
+      case STACK_INT:   store_integer(fp->parameter.address.offset, intparm); break;
+      case STACK_UINT8: store_integer(fp->parameter.address.offset, uint8parm); break;
+      case STACK_INT64: store_integer(fp->parameter.address.offset, INT64TO32(int64parm)); break;
+      default:          store_integer(fp->parameter.address.offset, TOINT(floatparm));
+    }
+    break;
+  case VAR_INT64PTR:    /* Indirect 64-bit integer */
+    if (isreturn)
+      save_retint64(retparm, fp->parameter, get_int64(fp->parameter.address.offset));
+    else {
+      save_int64(fp->parameter, get_int64(fp->parameter.address.offset));
+    }
+    switch(parmtype) {
+      case STACK_INT:   store_int64(fp->parameter.address.offset, intparm); break;
+      case STACK_UINT8: store_int64(fp->parameter.address.offset, uint8parm); break;
+      case STACK_INT64: store_int64(fp->parameter.address.offset, int64parm); break;
+      default:          store_int64(fp->parameter.address.offset, TOINT64(floatparm));
+    }
     break;
   case VAR_FLOATPTR:    /* Indirect eight-byte floating point intparm */
     if (isreturn)
@@ -608,7 +631,12 @@ static void push_oneparm(formparm *fp, int32 parmno, char *procname) {
     else {
       save_float(fp->parameter, get_float(fp->parameter.address.offset));
     }
-    store_float(fp->parameter.address.offset, parmtype == STACK_INT ? TOFLOAT(intparm) : floatparm);
+    switch(parmtype) {
+      case STACK_INT:   store_float(fp->parameter.address.offset, TOFLOAT(intparm)); break;
+      case STACK_UINT8: store_float(fp->parameter.address.offset, TOFLOAT(uint8parm)); break;
+      case STACK_INT64: store_float(fp->parameter.address.offset, TOFLOAT(int64parm)); break;
+      default:          store_float(fp->parameter.address.offset, floatparm);
+    }
     break;
   case VAR_DOLSTRPTR: { /* Indirect string */
     basicstring descriptor;
@@ -628,7 +656,7 @@ static void push_oneparm(formparm *fp, int32 parmno, char *procname) {
     if (parmtype == STACK_STRTEMP) free_string(stringparm);
     break;
   }
-  case VAR_INTARRAY: case VAR_UINT8ARRAY: case VAR_FLOATARRAY: case VAR_STRARRAY:
+  case VAR_INTARRAY: case VAR_UINT8ARRAY: case VAR_INT64ARRAY: case VAR_FLOATARRAY: case VAR_STRARRAY:
     save_array(fp->parameter);
     *fp->parameter.address.arrayaddr = arrayparm;
     break;
