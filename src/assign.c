@@ -803,6 +803,7 @@ static void assiplus_stringdol(pointers address) {
       return;
     }
     cp = resize_string(lhstring->stringaddr, lhstring->stringlen, newlen);
+    if (result.stringaddr==lhstring->stringaddr) result.stringaddr = cp;        /* 'a$+=a$': the string may have moved */
     memmove(cp+lhstring->stringlen, result.stringaddr, extralen);
     lhstring->stringlen = newlen;
     lhstring->stringaddr = cp;
