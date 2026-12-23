@@ -1154,6 +1154,7 @@ float64 pop_float(void) {
    p, p->floatvalue);
 #endif
   if (GET_TOPITEM != STACK_FLOAT) {
+    if (GET_TOPITEM > STACK_UNKNOWN && GET_TOPITEM <= STACK_SATEMP) error(ERR_TYPENUM);       /* For example, "x"=2 or a()=2 */
     error(ERR_BROKEN, __LINE__, "stack");
     return 0;
   }
