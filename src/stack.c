@@ -829,7 +829,8 @@ void save_retstring(lvalue retdetails, lvalue details, basicstring thestring) {
 */
 static void restore_retparm(int32 parmcount) {
   stack_retparm *p;
-  int32 vartype = 0, intvalue = 0;
+  int32 vartype = 0;
+  int64 intvalue = 0;   /* Integers of every size */
   float64 floatvalue = 0.0;
   basicstring stringvalue = {0, NULL};
   p = basicvars.stacktop.retparmsp;     /* Not needed, but the code is unreadable otherwise */
@@ -842,6 +843,16 @@ static void restore_retparm(int32 parmcount) {
   case VAR_INTWORD:     /* Integer variable */
     intvalue = *p->savedetails.address.intaddr;         /* Fetch current value of local variable */
     *p->savedetails.address.intaddr = p->value.savedint;        /* Restore local variable to its old value */
+    vartype = VAR_INTWORD;
+    break;
+  case VAR_UINT8:       /* Unsigned 8-bit integer variable */
+    intvalue = *p->savedetails.address.uint8addr;
+    *p->savedetails.address.uint8addr = p->value.saveduint8;
+    vartype = VAR_INTWORD;
+    break;
+  case VAR_INTLONG:     /* 64-bit integer variable */
+    intvalue = *p->savedetails.address.int64addr;
+    *p->savedetails.address.int64addr = p->value.savedint64;
     vartype = VAR_INTWORD;
     break;
   case VAR_FLOAT:       /* Floating point variable */
@@ -862,6 +873,11 @@ static void restore_retparm(int32 parmcount) {
   case VAR_INTWORDPTR:  /* Indirect word integer variable */
     intvalue = get_integer(p->savedetails.address.offset);
     store_integer(p->savedetails.address.offset, p->value.savedint);
+    vartype = VAR_INTWORD;
+    break;
+  case VAR_INT64PTR:    /* Indirect 64-bit integer variable */
+    intvalue = get_int64(p->savedetails.address.offset);
+    store_int64(p->savedetails.address.offset, p->value.savedint64);
     vartype = VAR_INTWORD;
     break;
   case VAR_FLOATPTR:            /* Indirect floating point variable */
@@ -902,7 +918,13 @@ static void restore_retparm(int32 parmcount) {
 
   switch (p->retdetails.typeinfo) {
   case VAR_INTWORD:
-    *p->retdetails.address.intaddr = vartype==VAR_INTWORD ? intvalue : TOINT(floatvalue);
+    *p->retdetails.address.intaddr = vartype==VAR_INTWORD ? INT64TO32(intvalue) : TOINT(floatvalue);
+    break;
+  case VAR_UINT8:
+    *p->retdetails.address.uint8addr = vartype==VAR_INTWORD ? intvalue : TOINT(floatvalue);
+    break;
+  case VAR_INTLONG:
+    *p->retdetails.address.int64addr = vartype==VAR_INTWORD ? intvalue : TOINT64(floatvalue);
     break;
   case VAR_FLOAT:
     *p->retdetails.address.floataddr = vartype==VAR_INTWORD ? TOFLOAT(intvalue) : floatvalue;
@@ -915,7 +937,10 @@ static void restore_retparm(int32 parmcount) {
     basicvars.memory[p->retdetails.address.offset] = vartype==VAR_INTWORD ? intvalue : TOINT(floatvalue);
     break;
   case VAR_INTWORDPTR:
-    store_integer(p->retdetails.address.offset, vartype==VAR_INTWORD ? intvalue : TOINT(floatvalue));
+    store_integer(p->retdetails.address.offset, vartype==VAR_INTWORD ? INT64TO32(intvalue) : TOINT(floatvalue));
+    break;
+  case VAR_INT64PTR:
+    store_int64(p->retdetails.address.offset, vartype==VAR_INTWORD ? intvalue : TOINT64(floatvalue));
     break;
   case VAR_FLOATPTR:
     store_float(p->retdetails.address.offset, vartype==VAR_INTWORD ? TOFLOAT(intvalue) : floatvalue);
@@ -968,6 +993,9 @@ static void restore(int32 parmcount) {
         break;
       case VAR_INTWORDPTR:
         store_integer(p->savedetails.address.offset, p->value.savedint);
+        break;
+      case VAR_INT64PTR:
+        store_int64(p->savedetails.address.offset, p->value.savedint64);
         break;
       case VAR_FLOATPTR:
         store_float(p->savedetails.address.offset, p->value.savedfloat);

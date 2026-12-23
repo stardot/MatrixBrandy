@@ -1683,6 +1683,10 @@ static void def_locvar(void) {
       save_int(locvar, get_integer(locvar.address.offset));
       store_integer(locvar.address.offset, 0);
       break;
+    case VAR_INT64PTR:
+      save_int64(locvar, get_int64(locvar.address.offset));
+      store_int64(locvar.address.offset, 0);
+      break;
     case VAR_FLOATPTR:
       save_float(locvar, get_float(locvar.address.offset));
       store_float(locvar.address.offset, 0.0);
@@ -1694,7 +1698,7 @@ static void def_locvar(void) {
       save_string(locvar, descriptor);
       basicvars.memory[locvar.address.offset] = asc_CR;
       break;
-    case VAR_INTARRAY: case VAR_UINT8ARRAY: case VAR_FLOATARRAY: case VAR_STRARRAY:
+    case VAR_INTARRAY: case VAR_UINT8ARRAY: case VAR_INT64ARRAY: case VAR_FLOATARRAY: case VAR_STRARRAY:
       save_array(locvar);
       *locvar.address.arrayaddr = NIL;
       break;
