@@ -1190,8 +1190,7 @@ void exec_for(void) {
   basicvars.current++;
   switch (forvar.typeinfo) {    /* Assign control variable's initial value */
   case VAR_UINT8:
-    forvar.typeinfo = VAR_INTWORD;
-    *forvar.address.intaddr = pop_anynum32();
+    *forvar.address.uint8addr = pop_anynum32();
     break;
   case VAR_INTWORD:
     *forvar.address.intaddr = pop_anynum32();
@@ -1254,7 +1253,7 @@ void exec_for(void) {
   if (isinteger) {      /* Finally, set up the loop control block on the stack and end */
     boolean simple = forvar.typeinfo == VAR_INTWORD && intstep == 1;
     switch(forvar.typeinfo) {
-      case VAR_INTWORD: push_intfor(forvar, basicvars.current, intlimit, intstep, simple); break;
+      case VAR_UINT8: case VAR_INTWORD: push_intfor(forvar, basicvars.current, intlimit, intstep, simple); break;
       case VAR_INTLONG: push_int64for(forvar, basicvars.current, intlimit, intstep, simple); break;
       default: 
         DEBUGFUNCMSGOUT;
@@ -1764,7 +1763,6 @@ void exec_next(void) {
   boolean contloop = FALSE;
   int32 intvalue;
   int64 int64value;
-  uint8 uint8value;
   static float64 floatvalue;
 
   DEBUGFUNCMSGIN;
@@ -1816,12 +1814,12 @@ void exec_next(void) {
         }
         break;
       case VAR_UINT8:           /* Unsigned 8-bit integer value */
-        uint8value = *fp->forvar.address.uint8addr+fp->fortype.uint8for.uint8step;
-        *fp->forvar.address.uint8addr = uint8value;
-        if (fp->fortype.uint8for.uint8step>0)
-          contloop = uint8value<=fp->fortype.uint8for.uint8limit;
+        intvalue = *fp->forvar.address.uint8addr+fp->fortype.intfor.intstep;
+        *fp->forvar.address.uint8addr = intvalue;
+        if (fp->fortype.intfor.intstep>0)       /* The loop also ends when the next value does not fit */
+          contloop = intvalue<=fp->fortype.intfor.intlimit && intvalue<=255;
         else {
-          contloop = uint8value>=fp->fortype.uint8for.uint8limit;
+          contloop = intvalue>=fp->fortype.intfor.intlimit && intvalue>=0;
         }
         break;
       case VAR_FLOAT:           /* Word-aligned floating point value */
