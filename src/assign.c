@@ -244,377 +244,42 @@ static void assign_dolstrptr(pointers address) {
 }
 
 /*
-** 'assign_intarray' handles assignments to 32-bit integer arrays.
+** 'assign_numarray' handles assignments to arrays of numbers.
 ** There is a minor issue here in that there is no pointer to the start
 ** of the array name available so it cannot be included in error messages
 */
-static void assign_intarray(pointers address) {
-  basicarray *ap, *ap2;
-  stackitem exprtype;
-  int32 n;
-  int32 *p;
+static void assign_numarray(basicarray *ap, int32 kind, int32 elemsize) {
+  int32 errcode = kind == KIND_FLOAT ? ERR_FPARRAY : ERR_INTARRAY;
+  int32 n = 0;
+  byte *p = ap->arraystart.arraybase;
+  operand value;
 
   DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                        /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()=<value> [,<value>] */
-    int32 value;
-    if (*basicvars.current==',') {      /* array()=<value>,<value>,... */
-      p = ap->arraystart.intbase;
-      n = 0;
-      do {
-        if (n>=ap->arrsize) {        /* Trying to assign too many elements */
-          DEBUGFUNCMSGOUT;
-          error(ERR_BADINDEX, n, "(");
-          return;
-        }
-        p[n]=pop_anynum32();
-        n++;
-        if (*basicvars.current!=',') break;
-        basicvars.current++;
-        expression();
-        if (!(TOPITEMISNUM)) {
-          DEBUGFUNCMSGOUT;
-          error(ERR_TYPENUM);
-          return;
-        }
-      } while (TRUE);
-      check_ateol();
-    } else {      /* array()=<value> */
-      check_ateol();
-      value = pop_anynum32();
-      p = ap->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = value;
-    }
-  } else if (TOPITEMISNUMARRAY) {
+  if (TOPITEMISNUM && *basicvars.current == ',') {      /* array()=<value>,<value>,... */
+    do {
+      if (n >= ap->arrsize) {   /* Trying to assign too many elements */
+        DEBUGFUNCMSGOUT;
+        error(ERR_BADINDEX, n, "(");
+        return;
+      }
+      pop_operand(&value, ERR_TYPENUM);
+      if (value.step != 0) {    /* An array in the list */
+        DEBUGFUNCMSGOUT;
+        error(ERR_TYPENUM);
+        return;
+      }
+      copy_elements(kind, p + n * elemsize, &value, 1);
+      n++;
+      if (*basicvars.current != ',') break;
+      basicvars.current++;
+      expression();
+    } while (TRUE);
     check_ateol();
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    if (exprtype==STACK_INTARRAY) {        /* array1()=array2() */
-      if (ap!=ap2) memmove(ap->arraystart.intbase, ap2->arraystart.intbase, ap->arrsize*sizeof(int32));
-    } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()=array2() */
-      uint8 *fp = ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n] = fp[n];
-    } else if (exprtype==STACK_INT64ARRAY) {      /* array1()=array2() */
-      int64 *fp = ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n] = (int32)(fp[n]);
-    } else if (exprtype==STACK_FLOATARRAY) {      /* array1()=array2() */
-      float64 *fp = ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOINT(fp[n]);
-    }
-  } else if (TOPITEMISNUMARRTEMP) {
+  } else {      /* array()=<value> or array1()=array2() or array1()=<array expression> */
+    pop_operand(&value, errcode);
     check_ateol();
-    basicarray temp = pop_arraytemp();
-    check_arrays(ap, &temp);
-    p = ap->arraystart.intbase;
-    if (exprtype==STACK_IATEMP) {  /* array1()=array2()<op><value> */
-      memmove(ap->arraystart.intbase, temp.arraystart.intbase, ap->arrsize*sizeof(int32));
-    } else if (exprtype==STACK_U8ATEMP) { /* array1()=array2()<op><value> */
-      uint8 *fp = temp.arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n] = fp[n];
-    } else if (exprtype==STACK_I64ATEMP) {        /* array1()=array2()<op><value> */
-      int64 *fp = temp.arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n] = (int32)(fp[n]);
-    } else if (exprtype==STACK_FATEMP) {  /* array1()=array2()<op><value> */
-      float64 *fp = temp.arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOINT(fp[n]);
-    }
-    free_stackmem();
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_INTARRAY);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assign_intarray' handles assignments to 32-bit integer arrays.
-** There is a minor issue here in that there is no pointer to the start
-** of the array name available so it cannot be included in error messages
-*/
-static void assign_uint8array(pointers address) {
-  basicarray *ap, *ap2;
-  stackitem exprtype;
-  int32 n;
-  uint8 *p;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {  /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) {                   /* array()=<value> [,<value>] */
-    int32 value;
-    if (*basicvars.current==',') {      /* array()=<value>,<value>,... */
-      p = ap->arraystart.uint8base;
-      n = 0;
-      do {
-        if (n>=ap->arrsize) {           /* Trying to assign too many elements */
-          DEBUGFUNCMSGOUT;
-          error(ERR_BADINDEX, n, "(");
-          return;
-        }
-        p[n]=pop_anynum32();
-        n++;
-        if (*basicvars.current!=',') break;
-        basicvars.current++;
-        expression();
-        if (!(TOPITEMISNUM)) {
-          DEBUGFUNCMSGOUT;
-          error(ERR_TYPENUM);
-          return;
-        }
-      } while (TRUE);
-      check_ateol();
-    } else {      /* array()=<value> */
-      check_ateol();
-      value = pop_anynum32();
-      p = ap->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n] = value;
-    }
-  } else if (TOPITEMISNUMARRAY) {
-    check_ateol();
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    if (exprtype==STACK_INTARRAY) {        /* array1()=array2() */
-      int32 *fp = ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = fp[n];
-    } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()=array2() */
-      if (ap!=ap2) memmove(ap->arraystart.uint8base, ap2->arraystart.uint8base, ap->arrsize*sizeof(uint8));
-    } else if (exprtype==STACK_INT64ARRAY) {      /* array1()=array2() */
-      int64 *fp = ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n] = (int32)(fp[n]);
-    } else if (exprtype==STACK_FLOATARRAY) {      /* array1()=array2() */
-      float64 *fp = ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOINT(fp[n]);
-    }
-  } else if (TOPITEMISNUMARRTEMP) {
-    check_ateol();
-    basicarray temp = pop_arraytemp();
-    check_arrays(ap, &temp);
-    p = ap->arraystart.uint8base;
-    if (exprtype==STACK_IATEMP) {  /* array1()=array2()<op><value> */
-      int32 *fp = temp.arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = fp[n];
-    } else if (exprtype==STACK_U8ATEMP) { /* array1()=array2()<op><value> */
-      memmove(ap->arraystart.uint8base, temp.arraystart.uint8base, ap->arrsize*sizeof(uint8));
-    } else if (exprtype==STACK_I64ATEMP) {        /* array1()=array2()<op><value> */
-      int64 *fp = temp.arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n] = (uint8)(fp[n]);
-    } else if (exprtype==STACK_FATEMP) {  /* array1()=array2()<op><value> */
-      float64 *fp = temp.arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOINT(fp[n]);
-    }
-    free_stackmem();
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_INTARRAY);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assign_int64array' handles assignments to 64-bit integer arrays.
-*/
-static void assign_int64array(pointers address) {
-  basicarray *ap, *ap2;
-  stackitem exprtype;
-  int64 n;
-  int64 *p;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                        /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()=<value> [,<value>] */
-    int64 value;
-    if (*basicvars.current==',') {      /* array()=<value>,<value>,... */
-      p = ap->arraystart.int64base;
-      n = 0;
-      do {
-        if (n>=ap->arrsize) {        /* Trying to assign too many elements */
-          DEBUGFUNCMSGOUT;
-          error(ERR_BADINDEX, n, "(");
-          return;
-        }
-        p[n]=pop_anynum64();
-        n++;
-        if (*basicvars.current!=',') break;
-        basicvars.current++;
-        expression();
-        if (!(TOPITEMISNUM)) {
-          DEBUGFUNCMSGOUT;
-          error(ERR_TYPENUM);
-          return;
-        }
-      } while (TRUE);
-      check_ateol();
-    } else {      /* array()=<value> */
-      check_ateol();
-      value = pop_anynum64();
-      p = ap->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n] = value;
-    }
-  } else if (TOPITEMISNUMARRAY) {
-    check_ateol();
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    if (exprtype==STACK_INTARRAY) {        /* array1()=array2() */
-      int32 *fp = ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = (fp[n]);
-    } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()=array2() */
-      uint8 *fp = ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n] = fp[n];
-    } else if (exprtype==STACK_INT64ARRAY) {      /* array1()=array2() */
-      if (ap!=ap2) memmove(ap->arraystart.int64base, ap2->arraystart.int64base, ap->arrsize*sizeof(int64));
-    } else if (exprtype==STACK_FLOATARRAY) {      /* array1()=array2() */
-      float64 *fp = ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOINT(fp[n]);
-    }
-  } else if (TOPITEMISNUMARRTEMP) {
-    basicarray temp = pop_arraytemp();
-    check_ateol();
-    check_arrays(ap, &temp);
-    p = ap->arraystart.int64base;
-    if (exprtype==STACK_IATEMP) {  /* array1()=array2()<op><value> */
-      int32 *fp = temp.arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = fp[n];
-    } else if (exprtype==STACK_U8ATEMP) { /* array1()=array2()<op><value> */
-      uint8 *fp = temp.arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n] = fp[n];
-    } else if (exprtype==STACK_I64ATEMP) {        /* array1()=array2()<op><value> */
-      memmove(ap->arraystart.int64base, temp.arraystart.int64base, ap->arrsize*sizeof(int64));
-    } else if (exprtype==STACK_FATEMP) {  /* array1()=array2()<op><value> */
-      float64 *fp = temp.arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOINT(fp[n]);
-    }
-    free_stackmem();
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_INTARRAY);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assign_floatarray' deals with assignments to floating point arrays
-*/
-static void assign_floatarray(pointers address) {
-  basicarray *ap, *ap2;
-  stackitem exprtype;
-  int32 n;
-  float64 *p;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                              /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()=<value> */
-    static float64 fpvalue;
-    if (*basicvars.current==',') {
-      p = ap->arraystart.floatbase;
-      n = 0;
-      do {
-        if (n>=ap->arrsize) {       /* Trying to assign too many elements */
-          DEBUGFUNCMSGOUT;
-          error(ERR_BADINDEX, n, "(");
-          return;
-        }
-        p[n]=pop_anynumfp();
-        n++;
-        if (*basicvars.current!=',') break;
-        basicvars.current++;
-        expression();
-        if (!(TOPITEMISNUM)) {
-          DEBUGFUNCMSGOUT;
-          error(ERR_TYPENUM);
-          return;
-        }
-      } while (TRUE);
-      check_ateol();
-    } else {
-      check_ateol();
-      fpvalue = pop_anynumfp();
-      p = ap->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = fpvalue;
-    }
-  } else if (TOPITEMISNUMARRAY) {
-    check_ateol();
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    if (exprtype==STACK_INTARRAY) {        /* array1()=array2() */
-      int32 *ip = ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOFLOAT(ip[n]);
-    } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()=array2() */
-      uint8 *ip = ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOFLOAT(ip[n]);
-    } else if (exprtype==STACK_INT64ARRAY) {      /* array1()=array2() */
-      int64 *ip = ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOFLOAT(ip[n]);
-    } else if (exprtype==STACK_FLOATARRAY) {      /* array1()=array2() */
-      if (ap!=ap2) memmove(ap->arraystart.floatbase, ap2->arraystart.floatbase, ap->arrsize*sizeof(float64));
-    }
-  } else if (TOPITEMISNUMARRTEMP) {
-    basicarray temp = pop_arraytemp();
-    check_ateol();
-    check_arrays(ap, &temp);
-    p = ap->arraystart.floatbase;
-    if (exprtype==STACK_IATEMP) {  /* array1()=array2()<op><value> */
-      int32 *ip = temp.arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOFLOAT(ip[n]);
-    } else if (exprtype==STACK_U8ATEMP) { /* array1()=array2()<op><value> */
-      uint8 *ip = temp.arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOFLOAT(ip[n]);
-    } else if (exprtype==STACK_I64ATEMP) {        /* array1()=array2()<op><value> */
-      int64 *ip = temp.arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n] = TOFLOAT(ip[n]);
-    } else if (exprtype==STACK_FATEMP) {  /* array1()=array2()<op><value> */
-      memmove(ap->arraystart.floatbase, temp.arraystart.floatbase, ap->arrsize*sizeof(float64));
-    }
-    free_stackmem();
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_FPARRAY);
+    if (value.step != 0) check_arrays(ap, value.shape);
+    copy_elements(kind, p, &value, ap->arrsize);
   }
   DEBUGFUNCMSGOUT;
 }
@@ -900,167 +565,6 @@ static void assiplus_dolstrptr(pointers address) {
 }
 
 /*
-** 'assiplus_intarray' handles the '+=' assignment operator for 32-bit integer
-** arrays
-*/
-static void assiplus_intarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 *p, *p2;
-  int32 n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                            /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) {                       /* array()+=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]+=value;
-  } else if (exprtype==STACK_INTARRAY) {    /* array1()+=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                         /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    p2 = ap2->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]+=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiplus_uint8array' handles the '+=' assignment operator for unsigned
-** 8-bit integer arrays
-*/
-static void assiplus_uint8array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 n;
-  uint8 *p, *p2;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) {                           /* array()+=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]+=value;
-  } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()+=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    p2 = ap2->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]+=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiplus_int64array' handles the '+=' assignment operator for 64-bit integer
-** arrays
-*/
-static void assiplus_int64array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int64 *p, *p2;
-  int64 n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()+=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]+=value;
-  } else if (exprtype==STACK_INT64ARRAY) {      /* array1()+=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    p2 = ap2->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]+=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiplus_floatarray' handles the '+=' assignment operator for
-** floating point arrays
-*/
-static void assiplus_floatarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  float64 *p, *p2;
-  int32 n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()+=<value> */
-    static float64 fpvalue;
-    fpvalue = pop_anynumfp();
-    p = ap->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]+=fpvalue;
-  } else if (exprtype==STACK_FLOATARRAY) {      /* array1()+=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    p2 = ap2->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]+=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
 ** 'assiplus_strarray' handles the '+=' assignment operator for
 ** string arrays
 */
@@ -1220,165 +724,6 @@ static void assiminus_floatptr(pointers address) {
   DEBUGFUNCMSGOUT;
 }
 
-/*
-** 'assiminus_intarray' handles the '-=' assignment operator for 32-bit integer
-** arrays
-*/
-static void assiminus_intarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()-=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]-=value;
-  } else if (exprtype==STACK_INTARRAY) {        /* array1()-=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    p2 =ap2->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]-=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiminus_uint8array' handles the '-=' assignment operator for unsigned
-** 8-bit integer arrays
-*/
-static void assiminus_uint8array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 n;
-  uint8 *p, *p2;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()-=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]-=value;
-  } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()-=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    p2 =ap2->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]-=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiminus_int64array' handles the '-=' assignment operator for 64-bit integer
-** arrays
-*/
-static void assiminus_int64array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int64 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()-=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]-=value;
-  } else if (exprtype==STACK_INT64ARRAY) {      /* array1()-=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    p2 =ap2->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]-=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiminus_floatarray' handles the '-=' assignment operator for
-** floating point arrays
-*/
-static void assiminus_floatarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  float64 *p, *p2;
-  int32 n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()-=<value> */
-    static float64 fpvalue;
-    fpvalue = pop_anynumfp();
-    p = ap->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]-=fpvalue;
-  } else if (exprtype==STACK_FLOATARRAY) {      /* array1()-=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    p2 = ap2->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]-=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
 static void assiminus_badtype(pointers address) {
   DEBUGFUNCMSGIN;
   DEBUGFUNCMSGOUT;
@@ -1472,164 +817,6 @@ static void assiand_floatptr(pointers address) {
 }
 
 /*
-** 'assiand_intarray' handles the 'AND=' assignment operator for 32-bit integer
-** arrays
-*/
-static void assiand_intarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()&=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]&=value;
-  } else if (exprtype==STACK_INTARRAY) {        /* array1()&=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    p2 =ap2->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]&=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiand_uint8array' handles the 'AND=' assignment operator for unsigned
-** 8-bit integer arrays
-*/
-static void assiand_uint8array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 n;
-  uint8 *p, *p2;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()&=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]&=value;
-  } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()&=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    p2 =ap2->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]&=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiand_int64array' handles the 'AND=' assignment operator for 64-bit integer
-** arrays
-*/
-static void assiand_int64array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int64 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()&=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]&=value;
-  } else if (exprtype==STACK_INT64ARRAY) {      /* array1()&=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                              /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    p2 =ap2->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]&=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assiand_floatarray' handles the 'AND=' assignment operator for
-** floating point arrays
-*/
-static void assiand_floatarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  float64 *p, *p2;
-  int32 n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()&=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) & value);
-  } else if (exprtype==STACK_FLOATARRAY) {      /* array1()&=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    p2 = ap2->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) & TOINT64(p2[n]));
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
 ** 'assior_intword' handles the 'OR=' assignment operator for 32-bit integer
 ** variables
 */
@@ -1704,164 +891,6 @@ static void assior_float(pointers address) {
 static void assior_floatptr(pointers address) {
   DEBUGFUNCMSGIN;
   store_float(address.offset, TOFLOAT(TOINT64(get_float(address.offset)) | pop_anynum64()));
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assior_intarray' handles the 'OR=' assignment operator for 32-bit integer
-** arrays
-*/
-static void assior_intarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()|=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]|=value;
-  } else if (exprtype==STACK_INTARRAY) {        /* array1()|=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    p2 =ap2->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]|=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assior_uint8array' handles the 'OR=' assignment operator for unsigned
-** 8-bit integer arrays
-*/
-static void assior_uint8array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 n;
-  uint8 *p, *p2;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()|=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]|=value;
-  } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()|=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    p2 =ap2->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]|=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assior_int64array' handles the 'OR=' assignment operator for 64-bit integer
-** arrays
-*/
-static void assior_int64array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int64 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()|=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]|=value;
-  } else if (exprtype==STACK_INT64ARRAY) {      /* array1()|=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    p2 =ap2->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]|=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assior_floatarray' handles the 'OR=' assignment operator for
-** floating point arrays
-*/
-static void assior_floatarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  float64 *p, *p2;
-  int32 n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()|=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) | value);
-  } else if (exprtype==STACK_FLOATARRAY) {      /* array1()|=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    p2 = ap2->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) | TOINT64(p2[n]));
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
   DEBUGFUNCMSGOUT;
 }
 
@@ -1946,164 +975,6 @@ static void assieor_floatptr(pointers address) {
 }
 
 /*
-** 'assieor_intarray' handles the 'EOR=' assignment operator for 32-bit integer
-** arrays
-*/
-static void assieor_intarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()^=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]^=value;
-  } else if (exprtype==STACK_INTARRAY) {        /* array1()^=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    p2 =ap2->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]^=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assieor_uint8array' handles the 'EOR=' assignment operator for unsigned
-** 8-bit integer arrays
-*/
-static void assieor_uint8array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 n;
-  uint8 *p, *p2;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()^=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]^=value;
-  } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()^=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    p2 =ap2->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]^=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assieor_int64array' handles the 'EOR=' assignment operator for 64-bit integer
-** arrays
-*/
-static void assieor_int64array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int64 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()^=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]^=value;
-  } else if (exprtype==STACK_INT64ARRAY) {      /* array1()^=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    p2 =ap2->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]^=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assieor_floatarray' handles the 'EOR=' assignment operator for
-** floating point arrays
-*/
-static void assieor_floatarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  float64 *p, *p2;
-  int32 n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()^=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) ^ value);
-  } else if (exprtype==STACK_FLOATARRAY) {      /* array1()^=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    p2 = ap2->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) ^ TOINT64(p2[n]));
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
 ** 'assimod_intword' handles the 'MOD=' assignment operator for 32-bit integer
 ** variables
 */
@@ -2184,164 +1055,6 @@ static void assimod_floatptr(pointers address) {
 }
 
 /*
-** 'assimod_intarray' handles the 'MOD=' assignment operator for 32-bit integer
-** arrays
-*/
-static void assimod_intarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()%=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]%=value;
-  } else if (exprtype==STACK_INTARRAY) {        /* array1()%=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    p2 =ap2->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]%=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assimod_uint8array' handles the 'MOD=' assignment operator for unsigned
-** 8-bit integer arrays
-*/
-static void assimod_uint8array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 n;
-  uint8 *p, *p2;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()%=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]%=value;
-  } else if (exprtype==STACK_UINT8ARRAY) {      /* array1()%=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    p2 =ap2->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]%=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assimod_int64array' handles the 'MOD=' assignment operator for 64-bit integer
-** arrays
-*/
-static void assimod_int64array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int64 *p, *p2, n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");                     /* Undefined array */
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()%=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]%=value;
-  } else if (exprtype==STACK_INT64ARRAY) {      /* array1()%=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    p2 =ap2->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]%=p2[n];
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assimod_floatarray' handles the 'MOD=' assignment operator for
-** floating point arrays
-*/
-static void assimod_floatarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  float64 *p, *p2;
-  int32 n;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()%=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) % value);
-  } else if (exprtype==STACK_FLOATARRAY) {      /* array1()%=array2() */
-    ap2 = pop_array();
-    if (ap2==NIL) {                             /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    p2 = ap2->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) % TOINT64(p2[n]));
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
 ** 'assidiv_intword' handles the 'DIV=' assignment operator for 32-bit integer
 ** variables
 */
@@ -2418,218 +1131,6 @@ static void assidiv_float(pointers address) {
 static void assidiv_floatptr(pointers address) {
   DEBUGFUNCMSGIN;
   store_float(address.offset, TOFLOAT(TOINT64(get_float(address.offset)) / pop_divisor64()));
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assidiv_intarray' handles the 'DIV=' assignment operator for 32-bit integer
-** arrays
-*/
-static void assidiv_intarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 *p, *p2, n;
-  int64 *p64;
-  float64 *pf;
-  uint8 *p8;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()/=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]/=value;
-  } else if (TOPITEMISNUMARRAY) {
-    ap2 = pop_array();
-    if (ap2==NIL) {                                 /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    if (exprtype==STACK_INTARRAY) {                 /* array1()DIV=array2() */
-      p2 =ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p2[n];
-    } else if (exprtype==STACK_INT64ARRAY) {        /* array1()DIV=array2() */
-      p64 =ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p64[n];
-    } else if (exprtype==STACK_UINT8ARRAY) {        /* array1()DIV=array2() */
-      p8 =ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p8[n];
-    } else if (exprtype==STACK_FLOATARRAY) {        /* array1()DIV=array2() */
-      pf =ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n]/=pf[n];
-    }
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assidiv_uint8array' handles the 'DIV=' assignment operator for unsigned
-** 8-bit integer arrays
-*/
-static void assidiv_uint8array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 n, *p32;
-  uint8 *p, *p2;
-  int64 *p64;
-  float64 *pf;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()/=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]/=value;
-  } else if (TOPITEMISNUMARRAY) {
-    ap2 = pop_array();
-    if (ap2==NIL) {                                 /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    if (exprtype==STACK_UINT8ARRAY) {               /* array1()DIV=array2() */
-      p2 =ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p2[n];
-    } else if (exprtype==STACK_INTARRAY) {          /* array1()DIV=array2() */
-      p32 =ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p32[n];
-    } else if (exprtype==STACK_INT64ARRAY) {        /* array1()DIV=array2() */
-      p64 =ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p64[n];
-    } else if (exprtype==STACK_FLOATARRAY) {        /* array1()DIV=array2() */
-      pf =ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n]/=pf[n];
-    }
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assidiv_int64array' handles the 'DIV=' assignment operator for 64-bit integer
-** arrays
-*/
-static void assidiv_int64array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int64 *p, *p2, n;
-  int32 *p32;
-  uint8 *p8;
-  float64 *pf;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()/=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]/=value;
-  } else if (TOPITEMISNUMARRAY) {
-    ap2 = pop_array();
-    if (ap2==NIL) {                                 /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    if (exprtype==STACK_INT64ARRAY) {               /* array1()DIV=array2() */
-      p2 =ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p2[n];
-    } else if (exprtype==STACK_INTARRAY) {          /* array1()DIV=array2() */
-      p32 =ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p32[n];
-    } else if (exprtype==STACK_UINT8ARRAY) {        /* array1()DIV=array2() */
-      p8 =ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p8[n];
-    } else if (exprtype==STACK_FLOATARRAY) {        /* array1()DIV=array2() */
-      pf =ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n]/=pf[n];
-    }
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assidiv_floatarray' handles the 'DIV=' assignment operator for
-** floating point arrays
-*/
-static void assidiv_floatarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  float64 *p, *p2;
-  int32 n, *p32;
-  uint8 *p8;
-  int64 *p64;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()DIV=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) / value);
-  } else if (TOPITEMISNUMARRAY) {
-    ap2 = pop_array();
-    if (ap2==NIL) {                                 /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    if (exprtype==STACK_FLOATARRAY) {               /* array1()DIV=array2() */
-      p2 = ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p2[n];
-    } else if (exprtype==STACK_INTARRAY) {          /* array1()DIV=array2() */
-      p32 = ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p32[n];
-    } else if (exprtype==STACK_UINT8ARRAY) {        /* array1()DIV=array2() */
-      p8 = ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p8[n];
-    } else if (exprtype==STACK_INT64ARRAY) {        /* array1()DIV=array2() */
-      p64 = ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n]/=p64[n];
-    }
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
   DEBUGFUNCMSGOUT;
 }
 
@@ -2734,224 +1235,11 @@ static void assipow_floatptr(pointers address) {
   DEBUGFUNCMSGOUT;
 }
 
-/*
-** 'assipow_intarray' handles the '^=' assignment operator for 32-bit integer
-** arrays
-*/
-static void assipow_intarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 *p, *p2, n;
-  int64 *p64;
-  float64 *pf;
-  uint8 *p8;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                    /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()^=<value> */
-    float64 value = pop_anynumfp();
-    p = ap->arraystart.intbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=(int32)powl(p[n],value);
-  } else if (TOPITEMISNUMARRAY) {
-    ap2 = pop_array();
-    if (ap2==NIL) {                                 /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.intbase;
-    if (exprtype==STACK_INTARRAY) {                 /* array1()^=array2() */
-      p2 =ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n]=(int32)powl(p[n],p2[n]);
-    } else if (exprtype==STACK_INT64ARRAY) {        /* array1()^=array2() */
-      p64 =ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n]=(int32)powl(p[n],p64[n]);
-    } else if (exprtype==STACK_UINT8ARRAY) {        /* array1()^=array2() */
-      p8 =ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n]=(int32)powl(p[n],p8[n]);
-    } else if (exprtype==STACK_FLOATARRAY) {        /* array1()^=array2() */
-      pf =ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n]=(int32)powl(p[n],pf[n]);
-    }
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assipow_uint8array' handles the '^=' assignment operator for unsigned
-** 8-bit integer arrays
-*/
-static void assipow_uint8array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int32 n, *p32;
-  uint8 *p, *p2;
-  int64 *p64;
-  float64 *pf;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                    /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()&=<value> */
-    int32 value = pop_anynum32();
-    p = ap->arraystart.uint8base;
-    for (n=0; n<ap->arrsize; n++) p[n]&=value;
-  } else if (TOPITEMISNUMARRAY) {
-    ap2 = pop_array();
-    if (ap2==NIL) {                                 /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.uint8base;
-    if (exprtype==STACK_UINT8ARRAY) {               /* array1()^=array2() */
-      p2 =ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n]=(uint8)powl(p[n],p2[n]);
-    } else if (exprtype==STACK_INTARRAY) {          /* array1()^=array2() */
-      p32 =ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n]=(uint8)powl(p[n],p32[n]);
-    } else if (exprtype==STACK_INT64ARRAY) {        /* array1()^=array2() */
-      p64 =ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n]=(uint8)powl(p[n],p64[n]);
-    } else if (exprtype==STACK_FLOATARRAY) {        /* array1()^=array2() */
-      pf =ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n]=(uint8)powl(p[n],pf[n]);
-    }
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assipow_int64array' handles the '^=' assignment operator for 64-bit integer
-** arrays
-*/
-static void assipow_int64array(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  int64 *p, *p2, n;
-  int32 *p32;
-  uint8 *p8;
-  float64 *pf;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                    /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()&=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.int64base;
-    for (n=0; n<ap->arrsize; n++) p[n]&=value;
-  } else if (TOPITEMISNUMARRAY) {
-    ap2 = pop_array();
-    if (ap2==NIL) {                                 /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.int64base;
-    if (exprtype==STACK_INT64ARRAY) {               /* array1()^=array2() */
-      p2 =ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n]=(int64)powl(p[n],p2[n]);
-    } else if (exprtype==STACK_INTARRAY) {          /* array1()^=array2() */
-      p32 =ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n]=(int64)powl(p[n],p32[n]);
-    } else if (exprtype==STACK_UINT8ARRAY) {        /* array1()^=array2() */
-      p8 =ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n]=(int64)powl(p[n],p8[n]);
-    } else if (exprtype==STACK_FLOATARRAY) {        /* array1()^=array2() */
-      pf =ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n]=(int64)powl(p[n],pf[n]);
-    }
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-/*
-** 'assipow_floatarray' handles the '^=' assignment operator for
-** floating point arrays
-*/
-static void assipow_floatarray(pointers address) {
-  stackitem exprtype;
-  basicarray *ap, *ap2;
-  float64 *p, *p2;
-  int32 n, *p32;
-  uint8 *p8;
-  int64 *p64;
-
-  DEBUGFUNCMSGIN;
-  exprtype = GET_TOPITEM;
-  ap = *address.arrayaddr;
-  if (ap==NIL) {                                    /* Undefined array */
-    DEBUGFUNCMSGOUT;
-    error(ERR_NODIMS, "(");
-    return;
-  }
-  if (TOPITEMISNUM) { /* array()&=<value> */
-    int64 value = pop_anynum64();
-    p = ap->arraystart.floatbase;
-    for (n=0; n<ap->arrsize; n++) p[n]=TOFLOAT(TOINT64(p[n]) & value);
-  } else if (TOPITEMISNUMARRAY) {
-    ap2 = pop_array();
-    if (ap2==NIL) {                                 /* Undefined array */
-      DEBUGFUNCMSGOUT;
-      error(ERR_NODIMS, "(");
-      return;
-    }
-    check_arrays(ap, ap2);
-    p = ap->arraystart.floatbase;
-    if (exprtype==STACK_FLOATARRAY) {               /* array1()^=array2() */
-      p2 = ap2->arraystart.floatbase;
-      for (n=0; n<ap->arrsize; n++) p[n]=powl(p[n], p2[n]);
-    } else if (exprtype==STACK_INTARRAY) {          /* array1()^=array2() */
-      p32 = ap2->arraystart.intbase;
-      for (n=0; n<ap->arrsize; n++) p[n]=powl(p[n], p32[n]);
-    } else if (exprtype==STACK_UINT8ARRAY) {        /* array1()^=array2() */
-      p8 = ap2->arraystart.uint8base;
-      for (n=0; n<ap->arrsize; n++) p[n]=powl(p[n], p8[n]);
-    } else if (exprtype==STACK_INT64ARRAY) {        /* array1()^=array2() */
-      p64 = ap2->arraystart.int64base;
-      for (n=0; n<ap->arrsize; n++) p[n]=powl(p[n], p64[n]);
-    }
-  } else {
-    DEBUGFUNCMSGOUT;
-    error(ERR_TYPENUM);
-  }
-  DEBUGFUNCMSGOUT;
-}
-
-
 static void (*assign_table[])(pointers) = {
   assignment_invalid, assignment_invalid, assign_intword,    assign_float,
   assign_stringdol,   assignment_invalid, assign_int64,      assign_intbyte,
-  assignment_invalid, assignment_invalid, assign_intarray,   assign_floatarray,
-  assign_strarray,    assignment_invalid, assign_int64array, assign_uint8array,
+  assignment_invalid, assignment_invalid, assignment_invalid,   assignment_invalid,
+  assign_strarray,    assignment_invalid, assignment_invalid, assignment_invalid,
   assignment_invalid, assign_intbyteptr,  assign_intwordptr, assign_floatptr,
   assignment_invalid, assign_dolstrptr,   assign_int64ptr,   assignment_invalid
 };
@@ -2959,8 +1247,8 @@ static void (*assign_table[])(pointers) = {
 static void (*assiplus_table[])(pointers) = {
   assignment_invalid, assignment_invalid,  assiplus_intword,    assiplus_float,
   assiplus_stringdol, assignment_invalid,  assiplus_int64word,  assiplus_intbyte,
-  assignment_invalid, assignment_invalid,  assiplus_intarray,   assiplus_floatarray,
-  assiplus_strarray,  assignment_invalid,  assiplus_int64array, assiplus_uint8array,
+  assignment_invalid, assignment_invalid,  assignment_invalid,   assignment_invalid,
+  assiplus_strarray,  assignment_invalid,  assignment_invalid, assignment_invalid,
   assignment_invalid, assiplus_intbyteptr, assiplus_intwordptr, assiplus_floatptr,
   assignment_invalid, assiplus_dolstrptr,  assiplus_int64ptr,   assignment_invalid
 };
@@ -2968,8 +1256,8 @@ static void (*assiplus_table[])(pointers) = {
 static void (*assiminus_table[])(pointers) = {
   assignment_invalid, assignment_invalid,   assiminus_intword,    assiminus_float,
   assiminus_badtype,  assignment_invalid,   assiminus_int64word,  assiminus_intbyte,
-  assignment_invalid, assignment_invalid,   assiminus_intarray,   assiminus_floatarray,
-  assiminus_badtype,  assignment_invalid,   assiminus_int64array, assiminus_uint8array,
+  assignment_invalid, assignment_invalid,   assignment_invalid,   assignment_invalid,
+  assiminus_badtype,  assignment_invalid,   assignment_invalid, assignment_invalid,
   assignment_invalid, assiminus_intbyteptr, assiminus_intwordptr, assiminus_floatptr,
   assignment_invalid, assiminus_badtype,    assiminus_int64ptr,   assignment_invalid
 };
@@ -2977,8 +1265,8 @@ static void (*assiminus_table[])(pointers) = {
 static void (*assiand_table[])(pointers) = {
   assignment_invalid, assignment_invalid, assiand_intword,    assiand_float,
   assibit_badtype,    assignment_invalid, assiand_int64word,  assiand_intbyte,
-  assignment_invalid, assignment_invalid, assiand_intarray,   assiand_floatarray,
-  assibit_badtype,    assignment_invalid, assiand_int64array, assiand_uint8array,
+  assignment_invalid, assignment_invalid, assignment_invalid,   assignment_invalid,
+  assibit_badtype,    assignment_invalid, assignment_invalid, assignment_invalid,
   assignment_invalid, assiand_intbyteptr, assiand_intwordptr, assiand_floatptr,
   assignment_invalid, assibit_badtype,    assiand_int64ptr,   assignment_invalid
 };
@@ -2986,8 +1274,8 @@ static void (*assiand_table[])(pointers) = {
 static void (*assior_table[])(pointers) = {
   assignment_invalid, assignment_invalid, assior_intword,    assior_float,
   assibit_badtype,    assignment_invalid, assior_int64word,  assior_intbyte,
-  assignment_invalid, assignment_invalid, assior_intarray,   assior_floatarray,
-  assibit_badtype,    assignment_invalid, assior_int64array, assior_uint8array,
+  assignment_invalid, assignment_invalid, assignment_invalid,   assignment_invalid,
+  assibit_badtype,    assignment_invalid, assignment_invalid, assignment_invalid,
   assignment_invalid, assior_intbyteptr,  assior_intwordptr, assior_floatptr,
   assignment_invalid, assibit_badtype,    assior_int64ptr,   assignment_invalid
 };
@@ -2995,8 +1283,8 @@ static void (*assior_table[])(pointers) = {
 static void (*assieor_table[])(pointers) = {
   assignment_invalid, assignment_invalid, assieor_intword,    assieor_float,
   assibit_badtype,    assignment_invalid, assieor_int64word,  assieor_intbyte,
-  assignment_invalid, assignment_invalid, assieor_intarray,   assieor_floatarray,
-  assibit_badtype,    assignment_invalid, assieor_int64array, assieor_uint8array,
+  assignment_invalid, assignment_invalid, assignment_invalid,   assignment_invalid,
+  assibit_badtype,    assignment_invalid, assignment_invalid, assignment_invalid,
   assignment_invalid, assieor_intbyteptr, assieor_intwordptr, assieor_floatptr,
   assignment_invalid, assibit_badtype,    assieor_int64ptr,   assignment_invalid
 };
@@ -3004,8 +1292,8 @@ static void (*assieor_table[])(pointers) = {
 static void (*assimod_table[])(pointers) = {
   assignment_invalid, assignment_invalid, assimod_intword,    assimod_float,
   assibit_badtype,    assignment_invalid, assimod_int64word,  assimod_intbyte,
-  assignment_invalid, assignment_invalid, assimod_intarray,   assimod_floatarray,
-  assibit_badtype,    assignment_invalid, assimod_int64array, assimod_uint8array,
+  assignment_invalid, assignment_invalid, assignment_invalid,   assignment_invalid,
+  assibit_badtype,    assignment_invalid, assignment_invalid, assignment_invalid,
   assignment_invalid, assimod_intbyteptr, assimod_intwordptr, assimod_floatptr,
   assignment_invalid, assibit_badtype,    assimod_int64ptr,   assignment_invalid
 };
@@ -3013,8 +1301,8 @@ static void (*assimod_table[])(pointers) = {
 static void (*assidiv_table[])(pointers) = {
   assignment_invalid, assignment_invalid, assidiv_intword,    assidiv_float,
   assibit_badtype,    assignment_invalid, assidiv_int64word,  assidiv_intbyte,
-  assignment_invalid, assignment_invalid, assidiv_intarray,   assidiv_floatarray,
-  assibit_badtype,    assignment_invalid, assidiv_int64array, assidiv_uint8array,
+  assignment_invalid, assignment_invalid, assignment_invalid,   assignment_invalid,
+  assibit_badtype,    assignment_invalid, assignment_invalid, assignment_invalid,
   assignment_invalid, assidiv_intbyteptr, assidiv_intwordptr, assidiv_floatptr,
   assignment_invalid, assibit_badtype,    assidiv_int64ptr,   assignment_invalid
 };
@@ -3022,11 +1310,72 @@ static void (*assidiv_table[])(pointers) = {
 static void (*assipow_table[])(pointers) = {
   assignment_invalid, assignment_invalid, assipow_intword,    assipow_float,
   assibit_badtype,    assignment_invalid, assipow_int64word,  assipow_intbyte,
-  assignment_invalid, assignment_invalid, assipow_intarray,   assipow_floatarray,
-  assibit_badtype,    assignment_invalid, assipow_int64array, assipow_uint8array,
+  assignment_invalid, assignment_invalid, assignment_invalid,   assignment_invalid,
+  assibit_badtype,    assignment_invalid, assignment_invalid, assignment_invalid,
   assignment_invalid, assipow_intbyteptr, assipow_intwordptr, assipow_floatptr,
   assignment_invalid, assibit_badtype,    assipow_int64ptr,   assignment_invalid
 };
+
+/*
+** 'assignops' gives the operator that goes with each token for an assignment.
+** 'equals' is set if the token has to be followed by '='
+*/
+static const struct {
+  byte token;
+  byte oper;
+  boolean equals;
+  void (**table)(pointers);
+} assignops[] = {
+  {'=',              OP_NOP,    FALSE, assign_table},
+  {BASTOKEN_PLUSAB,  OP_ADD,    FALSE, assiplus_table},
+  {BASTOKEN_MINUSAB, OP_SUB,    FALSE, assiminus_table},
+  {BASTOKEN_POWRAB,  OP_POW,    FALSE, assipow_table},
+  {BASTOKEN_AND,     OP_AND,    TRUE,  assiand_table},
+  {BASTOKEN_OR,      OP_OR,     TRUE,  assior_table},
+  {BASTOKEN_EOR,     OP_EOR,    TRUE,  assieor_table},
+  {BASTOKEN_MOD,     OP_MOD,    TRUE,  assimod_table},
+  {BASTOKEN_DIV,     OP_INTDIV, TRUE,  assidiv_table}
+};
+
+/*
+** 'assign_value' assigns the value on the Basic stack. 'op' says which entry in
+** 'assignops' to use. All operators on arrays of numbers are handled here, and
+** everything else by the functions in the tables
+*/
+static void assign_value(int32 op, lvalue *destination) {
+  int32 kind, elemsize;
+  basicarray *ap;
+  operand left, right;
+
+  DEBUGFUNCMSGIN;
+  switch (destination->typeinfo) {
+  case VAR_UINT8ARRAY: kind = KIND_UINT8; elemsize = sizeof(uint8); break;
+  case VAR_INTARRAY:   kind = KIND_INT;   elemsize = sizeof(int32); break;
+  case VAR_INT64ARRAY: kind = KIND_INT64; elemsize = sizeof(int64); break;
+  case VAR_FLOATARRAY: kind = KIND_FLOAT; elemsize = sizeof(float64); break;
+  default:
+    (*assignops[op].table[destination->typeinfo])(destination->address);
+    DEBUGFUNCMSGOUT;
+    return;
+  }
+  ap = *destination->address.arrayaddr;
+  if (ap == NIL) {      /* Undefined array */
+    DEBUGFUNCMSGOUT;
+    error(ERR_NODIMS, "(");
+    return;
+  }
+  if (assignops[op].oper == OP_NOP) {
+    assign_numarray(ap, kind, elemsize);
+  } else {      /* array()<op>=<value> or array1()<op>=array2() */
+    pop_operand(&right, ERR_TYPENUM);
+    if (right.step != 0) check_arrays(ap, right.shape);
+    left.kind = kind;
+    left.step = elemsize;
+    left.data = ap->arraystart.arraybase;
+    array_arith(assignops[op].oper, kind, left.data, &left, &right, ap->arrsize);
+  }
+  DEBUGFUNCMSGOUT;
+}
 
 /*
 ** The main purpose of 'exec_assignment' is to deal with the more complex
@@ -3041,6 +1390,7 @@ static void (*assipow_table[])(pointers) = {
 */
 void exec_assignment(void) {
   byte assignop;
+  uint32 op = 0;
   lvalue destination;
 
   DEBUGFUNCMSGIN;
@@ -3052,93 +1402,24 @@ void exec_assignment(void) {
 #ifdef DEBUG
   if (basicvars.debug_flags.functions) fprintf(stderr, "*** assign.c:exec_assignment: assignop=&%X, typeinfo=&%X\n", assignop, destination.typeinfo);
 #endif
-  if (assignop=='=') {
-    basicvars.current++;
-    expression();
-    (*assign_table[destination.typeinfo])(destination.address);
-  }
-  else if (assignop==BASTOKEN_PLUSAB) {
-    basicvars.current++;
-    expression();
-    check_ateol();
-    (*assiplus_table[destination.typeinfo])(destination.address);
-  }
-  else if (assignop==BASTOKEN_MINUSAB) {
-    basicvars.current++;
-    expression();
-    check_ateol();
-    (*assiminus_table[destination.typeinfo])(destination.address);
-  }
-  else if (assignop==BASTOKEN_POWRAB) {
-    basicvars.current++;
-    expression();
-    check_ateol();
-    (*assipow_table[destination.typeinfo])(destination.address);
-  }
-  else if (assignop==BASTOKEN_AND) {
-    basicvars.current++;
-    if (*basicvars.current != '=') {
-      DEBUGFUNCMSGOUT;
-      error(ERR_EQMISS);
-      return;
-    }
-    basicvars.current++;
-    expression();
-    check_ateol();
-    (*assiand_table[destination.typeinfo])(destination.address);
-  }
-  else if (assignop==BASTOKEN_OR) {
-    basicvars.current++;
-    if (*basicvars.current != '=') {
-      DEBUGFUNCMSGOUT;
-      error(ERR_EQMISS);
-      return;
-    }
-    basicvars.current++;
-    expression();
-    check_ateol();
-    (*assior_table[destination.typeinfo])(destination.address);
-  }
-  else if (assignop==BASTOKEN_EOR) {
-    basicvars.current++;
-    if (*basicvars.current != '=') {
-      DEBUGFUNCMSGOUT;
-      error(ERR_EQMISS);
-      return;
-    }
-    basicvars.current++;
-    expression();
-    check_ateol();
-    (*assieor_table[destination.typeinfo])(destination.address);
-  }
-  else if (assignop==BASTOKEN_MOD) {
-    basicvars.current++;
-    if (*basicvars.current != '=') {
-      DEBUGFUNCMSGOUT;
-      error(ERR_EQMISS);
-      return;
-    }
-    basicvars.current++;
-    expression();
-    check_ateol();
-    (*assimod_table[destination.typeinfo])(destination.address);
-  }
-  else if (assignop==BASTOKEN_DIV) {
-    basicvars.current++;
-    if (*basicvars.current != '=') {
-      DEBUGFUNCMSGOUT;
-      error(ERR_EQMISS);
-      return;
-    }
-    basicvars.current++;
-    expression();
-    check_ateol();
-    (*assidiv_table[destination.typeinfo])(destination.address);
-  }
-  else {
+  while (op < sizeof(assignops) / sizeof(assignops[0]) && assignops[op].token != assignop) op++;
+  if (op == sizeof(assignops) / sizeof(assignops[0])) {
     DEBUGFUNCMSGOUT;
     error(ERR_EQMISS);
+    return;
   }
+  basicvars.current++;
+  if (assignops[op].equals) {
+    if (*basicvars.current != '=') {
+      DEBUGFUNCMSGOUT;
+      error(ERR_EQMISS);
+      return;
+    }
+    basicvars.current++;
+  }
+  expression();
+  if (op != 0) check_ateol();   /* The functions for '=' check this themselves, as there can be a list of values */
+  assign_value(op, &destination);
 #ifdef DEBUG
   if (basicvars.debug_flags.allstack) fprintf(stderr, "End assignment- Basic stack pointer = %p\n", basicvars.stacktop.bytesp);
 #endif
@@ -4067,7 +2348,7 @@ void exec_let(void) {
   if (*basicvars.current=='=') {
     basicvars.current++;
     expression();
-    (*assign_table[destination.typeinfo])(destination.address);
+    assign_value(0, &destination);
   } else {                            /* No '=' found */
     DEBUGFUNCMSGOUT;
     error(ERR_EQMISS);
