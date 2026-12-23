@@ -773,7 +773,7 @@ static void print_details(boolean iserror) {
 ** Acorn interpreter works in that it will always branch to the
 ** error handler.
 */
-[[noreturn]] static void handle_error(errortype severity) {
+__attribute__((noreturn)) static void handle_error(errortype severity) {
   DEBUGFUNCMSGIN;
 #ifdef DEBUG
   if (basicvars.debug_flags.debug) {
@@ -900,7 +900,7 @@ static errortype _error(int32 errnumber, va_list parms) {
   return errortable[errnumber].severity;
 }
 
-[[noreturn]] void error(int32 errnumber, ...) {
+__attribute__((noreturn)) void error(int32 errnumber, ...) {
   va_list parms;
 
   va_start(parms, errnumber);
