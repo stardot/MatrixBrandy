@@ -1600,6 +1600,11 @@ static void core_eval_iv_op(int oper) {
   DEBUGFUNCMSGIN;
   rhitem = GET_TOPITEM;
   rhint=pop_anyint();
+  if (rhint == 0 && (oper == OP_MOD || oper == OP_INTDIV)) {    /* Not every CPU traps this */
+    DEBUGFUNCMSGOUT;
+    error(ERR_DIVZERO);
+    return;
+  }
   lhitem = GET_TOPITEM;
   if (TOPITEMISINT) {
     switch (oper) {
@@ -1627,7 +1632,7 @@ static void core_eval_iv_op(int oper) {
         if (lhitem == STACK_INT)
           INTMOD_INT(rhint);
         else if (lhitem == STACK_UINT8)
-          INTMOD_UINT8(rhint);
+          push_int(pop_uint8() % rhint);
         else if (lhitem == STACK_INT64)
           INTMOD_INT64(rhint);
         else {
@@ -1638,7 +1643,7 @@ static void core_eval_iv_op(int oper) {
         if (lhitem == STACK_INT)              /* Branch according to type of left-hand operand */
           INTDIV_INT(rhint);
         else if (lhitem == STACK_UINT8)       /* Branch according to type of left-hand operand */
-          INTDIV_UINT8(rhint);
+          push_int(pop_uint8() / rhint);       /* It can be negative */
         else if (lhitem == STACK_INT64)       /* Branch according to type of left-hand operand */
           INTDIV_INT64(rhint);
         else {
@@ -1873,6 +1878,11 @@ static void core_eval_fv_op(int oper) {
 
   DEBUGFUNCMSGIN;
   floatvalue = pop_float();       /* Top item on Basic stack is right-hand operand */
+  if ((oper == OP_MOD || oper == OP_INTDIV) && TOINT64(floatvalue) == 0) {
+    DEBUGFUNCMSGOUT;
+    error(ERR_DIVZERO);
+    return;
+  }
   lhitem = GET_TOPITEM;
   if (TOPITEMISINT) {
     switch(oper) {
@@ -1880,8 +1890,8 @@ static void core_eval_fv_op(int oper) {
       case OP_SUB: push_float(pop_anynumfp() - floatvalue); break;
       case OP_MUL: push_float(fmulwithtest(pop_anynumfp(), floatvalue)); break;
       case OP_DIV: push_float(fdivwithtest(pop_anynumfp(), floatvalue)); break;
-      case OP_MOD: push_int(pop_anyint() % TOINT64(floatvalue)); break;
-      case OP_INTDIV: push_int(pop_anyint() / TOINT64(floatvalue)); break;
+      case OP_MOD: push_varyint(pop_anyint() % TOINT64(floatvalue)); break;
+      case OP_INTDIV: push_varyint(pop_anyint() / TOINT64(floatvalue)); break;
     }
   } else if (lhitem == STACK_FLOAT) {
     switch(oper) {
@@ -1898,8 +1908,8 @@ static void core_eval_fv_op(int oper) {
         break;
       case OP_MUL: push_float(fmulwithtest(pop_float(), floatvalue)); break;
       case OP_DIV: push_float(fdivwithtest(pop_float(), floatvalue)); break;
-      case OP_MOD: push_int(pop_anynum64() % TOINT64(floatvalue)); break;
-      case OP_INTDIV: push_int(pop_anynum64() / TOINT64(floatvalue)); break;
+      case OP_MOD: push_varyint(pop_anynum64() % TOINT64(floatvalue)); break;
+      case OP_INTDIV: push_varyint(pop_anynum64() / TOINT64(floatvalue)); break;
     }
   } else if (TOPITEMISNUMARRAY) {
     basicarray *lharray = pop_array();
