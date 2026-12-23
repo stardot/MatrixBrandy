@@ -157,6 +157,18 @@ static void fn_filepath(void) {
 }
 
 /*
+** 'push_back' returns a string to the stack unchanged. A temporary string must
+** stay one, or the memory it uses is never freed
+*/
+static void push_back(stackitem stringtype, basicstring descriptor) {
+  if (stringtype == STACK_STRTEMP)
+    push_strtemp(descriptor.stringlen, descriptor.stringaddr);
+  else {
+    push_string(descriptor);
+  }
+}
+
+/*
 ** 'fn_left' handles the 'LEFT$(' function
 */
 static void fn_left(void) {
@@ -193,7 +205,7 @@ static void fn_left(void) {
     else {
       descriptor = pop_string();
       if (length>=descriptor.stringlen) /* Substring length exceeds that of original string */
-        push_string(descriptor);        /* So put the old string back on the stack */
+        push_back(stringtype, descriptor);        /* So put the old string back on the stack */
       else {
         cp = alloc_string(length);
         memcpy(cp, descriptor.stringaddr, length);
@@ -288,7 +300,7 @@ static void fn_mid(void) {
   else {        /* Want only some of the original string */
     if (start>0) start-=1;      /* Turn start position into an offset from zero */
     if (start == 0 && length>=descriptor.stringlen)     /* Substring is entire string */
-      push_string(descriptor);  /* So put the old string back on the stack */
+      push_back(stringtype, descriptor);  /* So put the old string back on the stack */
     else {
       if (start+length>descriptor.stringlen) length = descriptor.stringlen-start;
       cp = alloc_string(length);
@@ -389,7 +401,7 @@ static void fn_right(void) {
     else {
       descriptor = pop_string();
       if (length>=descriptor.stringlen) /* Substring length exceeds that of original string */
-        push_string(descriptor);        /* So put the old string back on the stack */
+        push_back(stringtype, descriptor);        /* So put the old string back on the stack */
       else {
         cp = alloc_string(length);
         memcpy(cp, descriptor.stringaddr+descriptor.stringlen-length, length);
@@ -407,7 +419,7 @@ static void fn_right(void) {
     basicvars.current++;        /* Skip past the ')' */
     descriptor = pop_string();
     if (descriptor.stringlen == 0)
-      push_string(descriptor);  /* String length is zero - Just put null string back on stack */
+      push_back(stringtype, descriptor);  /* String length is zero - Just put null string back on stack */
     else {      /* Create a new single character string */
       cp = alloc_string(1);
       *cp = *(descriptor.stringaddr+descriptor.stringlen-1);
@@ -2194,7 +2206,7 @@ static void fn_xlatedol(void) {
     }
 /* If the string or table length is zero then there is nothing to do */
     if (string.stringlen == 0 || (transtype != STACK_STRARRAY && transtring.stringlen == 0)) {
-      push_string(string);      /* Put the old string back on the stack */
+      push_back(stringtype, string);      /* Put the old string back on the stack */
       return;
     }
     if (stringtype == STACK_STRING) {   /* Have to make a copy of the string to modify */
@@ -2238,7 +2250,7 @@ static void fn_xlatedol(void) {
 /* Translate string to lower case */
     basicvars.current++;        /* Skip the ')' */
     if (string.stringlen == 0) {        /* String length is zero */
-      push_string(string);      /* So put the old string back on the stack */
+      push_back(stringtype, string);      /* So put the old string back on the stack */
       return;
     }
     if (stringtype == STACK_STRING) {   /* Have to make a copy of the string to modify */
