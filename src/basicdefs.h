@@ -427,7 +427,6 @@ typedef struct {                /* FOR loop control block */
   byte *foraddr;                /* Pointer to first statement in 'FOR' loop */
   union {
     struct {int32 intlimit, intstep;} intfor;
-    struct {uint8 uint8limit, uint8step;} uint8for;
     struct {int64 int64limit, int64step;} int64for;
     struct {float64 floatlimit, floatstep;} floatfor;
   } fortype;
