@@ -168,7 +168,7 @@ char *tonumber(char *cp, boolean *isinteger, int32 *intvalue, int64 *int64value,
       boolean negexp;
       if (isint) {
         isint = FALSE;
-        fpvalue = value;
+        fpvalue = TOFLOAT(value64);
       }
       exponent = 0;
       cp++;
@@ -250,7 +250,7 @@ char *todecimal(char *cp, boolean *isinteger, int32 *intvalue, int64 *int64value
     static float64 fltdiv;
     if (isint) {
       isint = FALSE;
-      fpvalue = TOFLOAT(value);
+      fpvalue = TOFLOAT(value64);
     }
     fltdiv = 1.0;
     cp++;
@@ -271,7 +271,7 @@ char *todecimal(char *cp, boolean *isinteger, int32 *intvalue, int64 *int64value
     boolean negexp;
     if (isint) {
       isint = FALSE;
-      fpvalue = value;
+      fpvalue = TOFLOAT(value64);
     }
     exponent = 0;
     cp++;
