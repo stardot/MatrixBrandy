@@ -1625,6 +1625,13 @@ void assign_intvar(void) {
   basicvars.current++;
   if (assignop==BASTOKEN_AND || assignop==BASTOKEN_OR || assignop==BASTOKEN_EOR || assignop==BASTOKEN_MOD || assignop==BASTOKEN_DIV) basicvars.current++;
   expression();
+  if (assignop==BASTOKEN_POWRAB) {      /* The right hand side need not be an integer */
+    pointers address;
+    address.intaddr = ip;
+    assipow_intword(address);
+    DEBUGFUNCMSGOUT;
+    return;
+  }
 
   value64 = pop_anynum64();
   if ((value64 > 0x7FFFFFFFll) || (value64 < -(0x80000000ll))) {
@@ -1675,6 +1682,13 @@ void assign_uint8var(void) {
   basicvars.current++;
   if (assignop==BASTOKEN_AND || assignop==BASTOKEN_OR || assignop==BASTOKEN_EOR || assignop==BASTOKEN_MOD || assignop==BASTOKEN_DIV) basicvars.current++;
   expression();
+  if (assignop==BASTOKEN_POWRAB) {      /* The right hand side need not be an integer */
+    pointers address;
+    address.uint8addr = ip;
+    assipow_intbyte(address);
+    DEBUGFUNCMSGOUT;
+    return;
+  }
 
   value64 = pop_anynum64();
   if ((value64 > 0x7FFFFFFFll) || (value64 < -(0x80000000ll))) {
@@ -1724,6 +1738,13 @@ void assign_int64var(void) {
   basicvars.current++;
   if (assignop==BASTOKEN_AND || assignop==BASTOKEN_OR || assignop==BASTOKEN_EOR || assignop==BASTOKEN_MOD || assignop==BASTOKEN_DIV) basicvars.current++;
   expression();
+  if (assignop==BASTOKEN_POWRAB) {      /* The right hand side need not be an integer */
+    pointers address;
+    address.int64addr = ip;
+    assipow_int64word(address);
+    DEBUGFUNCMSGOUT;
+    return;
+  }
 
   value = pop_anynum64();
 
@@ -1769,8 +1790,24 @@ void assign_floatvar(void) {
   basicvars.current+=1+LOFFSIZE;                /* Skip the pointer to the variable */
   assignop = *basicvars.current;
   basicvars.current++;
+  if (assignop==BASTOKEN_AND || assignop==BASTOKEN_OR || assignop==BASTOKEN_EOR || assignop==BASTOKEN_MOD || assignop==BASTOKEN_DIV) basicvars.current++;
   expression();
 
+  if (assignop!='=' && assignop!=BASTOKEN_PLUSAB && assignop!=BASTOKEN_MINUSAB) {
+    pointers address;
+    address.floataddr = fp;
+    switch (assignop) {
+    case BASTOKEN_POWRAB: assipow_float(address); break;
+    case BASTOKEN_AND:    assiand_float(address); break;
+    case BASTOKEN_OR:     assior_float(address); break;
+    case BASTOKEN_EOR:    assieor_float(address); break;
+    case BASTOKEN_MOD:    assimod_float(address); break;
+    case BASTOKEN_DIV:    assidiv_float(address); break;
+    default: error(ERR_BROKEN, __LINE__, "assign");
+    }
+    DEBUGFUNCMSGOUT;
+    return;
+  }
   value = pop_anynumfp();
 
   if (assignop=='=') {
