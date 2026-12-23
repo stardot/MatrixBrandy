@@ -4239,6 +4239,11 @@ static void eval_fvintdiv(void) { core_eval_fv_op(OP_INTDIV); }
 ** Note that there are a number of entries in here for functions
 ** as the keywords can be used as both statement types and functions
 */
+static void skip_space(void) {
+  basicvars.current++;
+  (*factor_table[*basicvars.current])();
+}
+
 void (*factor_table[256])(void) = {
   bad_syntax,   do_xvar,       do_staticvar,  do_uint8var,  /* 00..03 */
   do_intvar,    do_int64var,   do_floatvar,   do_stringvar, /* 04..07 */
@@ -4248,7 +4253,7 @@ void (*factor_table[256])(void) = {
   do_intconst,  do_floatzero,  do_floatone,   do_floatconst,/* 14..17 */
   do_stringcon, do_qstringcon, do_int64const, bad_token,    /* 18..1B */
   bad_token,    bad_token,     bad_token,     bad_token,    /* 1C..1F */
-  bad_token,    do_getword,    bad_syntax,    bad_syntax,   /* 20..23 */
+  skip_space,   do_getword,    bad_syntax,    bad_syntax,   /* 20..23 */
   do_getstring, bad_syntax,    bad_syntax,    bad_syntax,   /* 24..27 */
   do_brackets,  bad_syntax,    bad_syntax,    do_unaryplus, /* 28..2B */
   bad_syntax,   do_unaryminus, bad_syntax,    bad_syntax,   /* 2C..2F */
