@@ -1450,7 +1450,7 @@ static void find_floatformat(void) {
     double_type = XBIG_MIXED_ENDIAN;
   else {        /* Unknown format */
     double_type = XLITTLE_ENDIAN;
-    error(WARN_FUNNYFLOAT);
+    our_warning(WARN_FUNNYFLOAT);
   }
 }
 

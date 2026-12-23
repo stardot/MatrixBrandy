@@ -1,4 +1,4 @@
-FROM debian:12 AS build
+FROM debian:trixie AS build
 RUN apt-get update && apt-get install -y build-essential cmake
 COPY . /build
 WORKDIR /build
@@ -6,6 +6,6 @@ RUN cmake .
 RUN cmake --build .
 RUN ctest
 
-FROM debian:12
+FROM debian:trixie
 COPY --from=build /build/sbrandy /usr/local/bin/sbrandy
 ENTRYPOINT ["/usr/local/bin/sbrandy"]

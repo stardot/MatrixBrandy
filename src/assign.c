@@ -3545,7 +3545,7 @@ static void assign_himem(void) {
   check_ateol();
   if (basicvars.himem == newhimem) return; /* Always OK to set HIMEM to its existing value */
   if (newhimem<(basicvars.vartop+1024) || newhimem>basicvars.end) {
-    error(WARN_BADHIMEM);       /* Flag error (execution continues after this one) */
+    our_warning(WARN_BADHIMEM);       /* Flag error (execution continues after this one) */
   } else if (!IS_SAFESTACK) {
     DEBUGFUNCMSGOUT;
     error(ERR_HIMEMFIXED);      /* Cannot alter HIMEM here */
@@ -3720,7 +3720,7 @@ static void assign_lomem(void) {
   address = (byte *)(size_t)ALIGN(eval_int64());
   check_ateol();
   if (address<basicvars.top || address>=basicvars.himem)
-    error(WARN_BADLOMEM);       /* Flag error (execution continues after this one) */
+    our_warning(WARN_BADLOMEM);       /* Flag error (execution continues after this one) */
   else if (basicvars.procstack!=NIL) {  /* Cannot alter LOMEM in a procedure */
     DEBUGFUNCMSGOUT;
     error(ERR_LOMEMFIXED);
@@ -3833,7 +3833,7 @@ static void assign_page(void) {
   check_ateol();
   if (newpage<basicvars.workspace || newpage>=(basicvars.workspace+basicvars.worksize)) {
     DEBUGFUNCMSGOUT;
-    error(WARN_BADPAGE);        /* Flag error (execution continues after this one) */
+    our_warning(WARN_BADPAGE);        /* Flag error (execution continues after this one) */
     return;
   }
   basicvars.page = (byte *)newpage;

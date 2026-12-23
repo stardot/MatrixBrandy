@@ -531,7 +531,7 @@ static int32 convert_lineno(void) {
   }
   if (line>MAXLINENO) {
     lasterror = ERR_LINENO;
-    error(WARN_LINENO); /* Line number is too large */
+    our_warning(WARN_LINENO); /* Line number is too large */
     line = 0;
     while (*lp>='0' && *lp<='9') lp++;  /* Skip any remaining digits in line number */
   }
@@ -734,7 +734,7 @@ static void copy_token(void) {
     copy_keyword(n);
   else {        /* Cannot find token value */
     lasterror = ERR_SYNTAX;
-    error(WARN_BADTOKEN);
+    our_warning(WARN_BADTOKEN);
   }
   DEBUGFUNCMSGOUT;
 }
@@ -816,7 +816,7 @@ static void copy_number(void) {
     }
     if (digits == 0) {  /* Number contains no digits */
       lasterror = ERR_SYNTAX;
-      error(WARN_BADHEX);
+      our_warning(WARN_BADHEX);
     }
     break;
   case '%':             /* Binary number */
@@ -827,7 +827,7 @@ static void copy_number(void) {
     }
     if (digits == 0) {  /* Number contains no digits */
       lasterror = ERR_SYNTAX;
-      error(WARN_BADBIN);
+      our_warning(WARN_BADBIN);
     }
     break;
   default:              /* Integer or floating point number */
@@ -890,7 +890,7 @@ static void copy_string(void) {
     lp++;               /* Skip to character after the '"' */
   else {
     lasterror = ERR_QUOTEMISS;
-    error(WARN_QUOTEMISS);      /* No terminating '"' found */
+    our_warning(WARN_QUOTEMISS);      /* No terminating '"' found */
     store('"');
   }
   DEBUGFUNCMSGOUT;
@@ -913,7 +913,7 @@ static void copy_other(void) {
     brackets--;
     if (brackets < 0) { /* More ')' than '(' */
       lasterror = ERR_LPMISS;
-      error(WARN_PARNEST);
+      our_warning(WARN_PARNEST);
     }
     break;
   case 172:         /* This is a hi-bit char and causes a compiler warning if used directly */
@@ -1077,11 +1077,11 @@ static void tokenise_source(char *start, boolean haslineno) {
   next--;                               /* So that the next byte will overwrite the NUL */
   if (brackets<0) {                     /* Too many ')' in line */
     lasterror = ERR_LPMISS;
-    error(WARN_RPAREN);
+    our_warning(WARN_RPAREN);
   }
   else if (brackets>0) {                /* Too many '(' in line */
     lasterror = ERR_RPMISS;
-    error(WARN_RPMISS);
+    our_warning(WARN_RPMISS);
   }
   DEBUGFUNCMSGOUT;
 }
@@ -1252,7 +1252,7 @@ static void do_number(void) {
     if (p == NIL) {
       lasterror = ERR_BADEXPR;
       DEBUGFUNCMSGOUT;
-      error(value);     /* Error found in number - flag it */
+      our_warning(value);     /* Error found in number - flag it */
       return;
     }
     source = p-CAST(&tokenbase[0], char *);     /* Figure out new value of 'source' */
@@ -2209,7 +2209,7 @@ void reset_linenums(byte *bp) {
     else if (*bp == BASTOKEN_XLINENUM) {   /* Line number missing - Issue a warning */
       byte *savedcurr = basicvars.current;
       basicvars.current = bp;   /* Ensure error message shows the line number of the bad line */
-      error(WARN_LINEMISS, GET_LINENUM(bp));
+      our_warning(WARN_LINEMISS, GET_LINENUM(bp));
       basicvars.current = savedcurr;
       sp+=1+LINESIZE;   /* Skip the line number in the source */
     }
@@ -2469,7 +2469,7 @@ int32 reformat(byte *tp, byte *tokenbuf, int32 ftype) {
                 p = bbcbyte_token[token2-ACORN_OTHER];          /* C7      */
               } else {
                 if(token-ACORNCMD_LOWEST >= 18) {
-                  error(WARN_BADTOKEN);
+                  our_warning(WARN_BADTOKEN);
                 } else {
                   p = command_token[token-ACORNCMD_LOWEST];       /* C7 8E+n */
                 }
@@ -2485,7 +2485,7 @@ int32 reformat(byte *tp, byte *tokenbuf, int32 ftype) {
                 p = bbcbyte_token[token2-ACORN_OTHER];          /* C6      */
               } else {
                 if (token-ACORNOTH_LOWEST >= 8) {
-                  error(WARN_BADTOKEN);
+                  our_warning(WARN_BADTOKEN);
                 } else {
                   p = other_token[token-ACORNOTH_LOWEST];
                 }

@@ -475,8 +475,23 @@ typedef unsigned long int nativeuint;   /* 32 or 64-bit depending on architectur
 
 #if defined(TARGET_MINGW) || defined(__TARGET_SCL__)
 #include <setjmp.h>
+
+/* This redefining seems dangerous, but apparently required for Win64, however
+** it breaks compilation using clang. */
+#if defined(__clang__)
+#define sigsetjmp(env, savesigs) setjmp(env)
+#define siglongjmp(env, val) longjmp(env, val)
+#else
+#include <assert.h>
+#include <stdint.h>
+[[maybe_unused]] static void assert_sigjmpbuf() {
+  static_assert(sizeof(jmp_buf) >= sizeof(intptr_t)*5);
+}
+
 #define sigsetjmp(env, savesigs) __builtin_setjmp(env)
 #define siglongjmp(env, val) __builtin_longjmp(env, val)
+#endif /* __clang__ */
+
 typedef jmp_buf sigjmp_buf;
 #endif /* TARGET_MINGW || __TARGET_SCL__ */
 

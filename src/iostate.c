@@ -214,7 +214,7 @@ static char *input_string(lvalue destination, char *p, boolean inputall) {
           p++;
           if (*p == asc_NUL) {
             DEBUGFUNCMSGOUT;
-            error(WARN_QUOTEMISS);
+            our_warning(WARN_QUOTEMISS);
           }
         }
       }
