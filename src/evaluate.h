@@ -29,6 +29,53 @@
 #include "common.h"
 #include "basicdefs.h"
 
+/* Operator identities (values used on operator stack) */
+
+#define OP_NOP    0
+#define OP_ADD    1
+#define OP_SUB    2
+#define OP_MUL    3
+#define OP_MATMUL 4
+#define OP_DIV    5
+#define OP_INTDIV 6
+#define OP_MOD    7
+#define OP_POW    8
+#define OP_LSL    9
+#define OP_LSR   10
+#define OP_ASR   11
+#define OP_EQ    12
+#define OP_NE    13
+#define OP_GT    14
+#define OP_LT    15
+#define OP_GE    16
+#define OP_LE    17
+#define OP_AND   18
+#define OP_OR    19
+#define OP_EOR   20
+
+/* Types of number in array arithmetic, from the smallest to the largest */
+
+#define KIND_UINT8 0
+#define KIND_INT   1
+#define KIND_INT64 2
+#define KIND_FLOAT 3
+
+/* 'operand' is a number or an array of numbers taken from the Basic stack */
+typedef struct {
+  int32 kind;                   /* Type of number */
+  int32 step;                   /* Bytes from one element to the next, or 0 if it is a number */
+  boolean temp;                 /* It is a temporary array */
+  byte *data;                   /* First element, or the number */
+  basicarray *shape;            /* Descriptor of the array */
+  basicarray descriptor;        /* A temporary array's descriptor */
+  union {
+    uint8 uint8value;
+    int32 intvalue;
+    int64 int64value;
+    float64 floatvalue;
+  } value;
+} operand;
+
 extern void (*factor_table[256])(void);
 
 extern int32 eval_integer(void);
@@ -36,6 +83,9 @@ extern int64 eval_int64(void);
 extern int32 eval_intfactor(void);
 
 extern void check_arrays(basicarray *, basicarray *);
+extern void pop_operand(operand *, int32);
+extern void array_arith(int32, int32, byte *, operand *, operand *, int32);
+extern void copy_elements(int32, byte *, operand *, int32);
 extern void expression(void);
 extern void factor(void);
 extern void push_parameters(fnprocdef *, char *);
