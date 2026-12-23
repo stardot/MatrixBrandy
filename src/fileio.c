@@ -415,6 +415,10 @@ int32 fileio_getstring(int32 handle, char *p) {
   case PRINT_LONGSTR:   /* Reading long string */
     length = 0;         /* Start by reading the string length (four bytes, little endian) */
     for (n=0; n<sizeof(int32); n++) length+=fileio_read(handle)<<(n*BYTESHIFT);
+    if (length<0 || length>MAXSTRING) {
+      error(ERR_STRINGLEN);
+      return 0;
+    }
     for (n=0; n<length; n++) p[n] = fileio_read(handle);
     break;
   default:
@@ -1066,6 +1070,10 @@ int32 fileio_getstring(int32 handle, char *p) {
   case PRINT_LONGSTR:   /* Reading long string */
     length = 0;         /* Start by reading the string length (four bytes, little endian) */
     for (n=0; n<sizeof(int32); n++) length+=fileio_read(stream)<<(n*BYTESHIFT);
+    if (length<0 || length>MAXSTRING) {
+      error(ERR_STRINGLEN);
+      return 0;
+    }
     for (n=0; n<length; n++) p[n] = fileio_read(stream);
     break;
   default:
