@@ -991,8 +991,8 @@ static void input_file(void) {
       *destination.address.floataddr = isint ? TOFLOAT(intvalue) : floatvalue;
       break;
     case VAR_STRINGDOL:
-      free_string(*destination.address.straddr);
       length = fileio_getstring(handle, basicvars.stringwork);
+      free_string(*destination.address.straddr);        /* Only now, as reading the new one can fail */
       cp = alloc_string(length);
       if (length>0) memmove(cp, basicvars.stringwork, length);
       destination.address.straddr->stringlen = length;
