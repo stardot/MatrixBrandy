@@ -4478,25 +4478,25 @@ static void draw_h_line_with_sector_segment_filter(SDL_Surface *sr, int32 xc, in
   if (x1+xc < 0) x1 = -xc;
   if (x2+xc >= ds.vscrwidth) x2 = ds.vscrwidth-1-xc;
 
-  int32 start_dx_normal_vector=start_dy;// rotates start vector 90 degrees
-  int32 start_dy_normal_vector=-start_dx;
-  int32 end_dx_normal_vector=-end_dy;// rotates end vector 90 degrees in opposite direction
-  int32 end_dy_normal_vector=end_dx;
+  int64 start_dx_normal_vector=(int64) start_dy;// rotates start vector 90 degrees
+  int64 start_dy_normal_vector=-(int64) start_dx;
+  int64 end_dx_normal_vector=-(int64)end_dy;// rotates end vector 90 degrees in opposite direction
+  int64 end_dy_normal_vector=(int64)end_dx;
   // note that both normal vectors now point inwards towards the region that needs filling.
   
   // calculate segment's chord vector (only used if is_segment!=0):
-  int32 chord_dx=end_dx-start_dx;
-  int32 chord_dy=end_dy-start_dy;
+  int64 chord_dx=(int64)end_dx-start_dx;
+  int64 chord_dy=(int64)end_dy-start_dy;
   // Calculate the "normal" to the chord vector, i.e. rotate chord vector 90 degrees
-  int32 chord_dx_normal_vector=-chord_dy;
-  int32 chord_dy_normal_vector=chord_dx;
+  int64 chord_dx_normal_vector=-(int64)chord_dy;
+  int64 chord_dy_normal_vector=(int64)chord_dx;
 
   int32 x=x1;
   //The following 3 dot products indicate which side of the vectors/chord that the point (x,y) is at.  These dot products
   // are positive if (x,y) is on the side indicated by the direction of the corresponding normal vector.
-  int dot_product_for_chord=(x-start_dx)*chord_dx_normal_vector+(y-start_dy)*chord_dy_normal_vector;// only used for segment
-  int dot_product_for_start_vector=x*start_dx_normal_vector+y*start_dy_normal_vector;
-  int dot_product_for_end_vector=x*end_dx_normal_vector+y*end_dy_normal_vector;
+  int64 dot_product_for_chord=((int64)x-start_dx)*chord_dx_normal_vector+((int64)y-start_dy)*chord_dy_normal_vector;// only used for segment
+  int64 dot_product_for_start_vector=(int64)x*start_dx_normal_vector+(int64)y*start_dy_normal_vector;
+  int64 dot_product_for_end_vector=(int64)x*end_dx_normal_vector+(int64)y*end_dy_normal_vector;
     
   for (x=x1;x<=x2;x++) {
     // the following 3 booleans say which side of the vectors/chord that the point (x,y) is at.  These are true if (x,y) is on
@@ -4554,7 +4554,7 @@ static void draw_arc_or_sector_or_segment(SDL_Surface *screen, int32 xc, int32 y
     // We know this is a minor sector if the start line is less than 180 degrees clockwise of the end line. (Remember, we fill this sector by 
     // sweeping anticlockwise from the start line to the end line).
     // We can check if the start line is anticlockwise of the end line by forming their cross product, as follows:
-    int32 cross_product=start_dx*end_dy-end_dx*start_dy;
+    int64 cross_product=(int64) start_dx*end_dy-(int64) end_dx*start_dy;
     Uint32 is_minor_sector=cross_product<=0;// a synonym for this would be "arc sweeps out less than 180 degrees"
     
     // this loop copies the code and logic from draw_ellipse(...) as closely as possible.
