@@ -4494,7 +4494,7 @@ static void draw_h_line_with_sector_segment_filter(SDL_Surface *sr, int32 xc, in
   int32 x=x1;
   //The following 3 dot products indicate which side of the vectors/chord that the point (x,y) is at.  These dot products
   // are positive if (x,y) is on the side indicated by the direction of the corresponding normal vector.
-  int64 dot_product_for_chord=((int64)x-start_dx)*chord_dx_normal_vector+((int64)y-start_dy)*chord_dy_normal_vector;// only used for segment
+  int64 dot_product_for_chord=((int64)x-start_dx)*chord_dx_normal_vector+((int64)y-start_dy)*chord_dy_normal_vector; // only used for segment
   int64 dot_product_for_start_vector=(int64)x*start_dx_normal_vector+(int64)y*start_dy_normal_vector;
   int64 dot_product_for_end_vector=(int64)x*end_dx_normal_vector+(int64)y*end_dy_normal_vector;
     
