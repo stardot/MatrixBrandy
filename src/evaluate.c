@@ -1833,10 +1833,11 @@ static void eval_array(int32 oper) {
   operand left, right;
   basicarray *shape;
   byte *result;
-  int32 kind;
-  size_t size;
+  int32 kind=0;
+  size_t size=0;
 
   DEBUGFUNCMSGIN;
+  left.shape=right.shape=NULL;
   pop_operand(&right, 0);
   pop_operand(&left, 0);
   shape = left.step != 0 ? left.shape : right.shape;

@@ -25,6 +25,9 @@ inappropriate by distribution packagers, so 1.23.3 adds build option
   a Distillery thread by BigEd.
 - BASIC: INT() no longer complains about floats that are too big for a
   32-bit integer
+- MANY changes to fix bugs and improve the code, thanks to Simon Ellwood
+  (fordp) with the assistance of Claude Code AI, while porting to various
+  BBC Micro co-processors.
 
 * 1.23.6 - 19 October 2025
 - System: Fix bugs in scrolling up and down when a text window is active.
