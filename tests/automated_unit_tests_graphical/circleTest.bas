@@ -1,0 +1,6 @@
+1MODE 12:OFF
+2GCOL1
+3CIRCLE FILL 640, 512, 200
+4GCOL2
+5CIRCLE 640, 512, 240
+6*screensave circleTest_actual.bmp
