@@ -1376,6 +1376,7 @@ void fileio_setext(int32 handle, int64 newsize) {
   type=fileinfo[handle].filetype;
   if((type==OPENOUT) || (type==OPENUP)) {
     int32 fh = fileno(fileinfo[handle].stream);
+    fflush(fileinfo[handle].stream);    /* Write out the buffer first */
     if (ftruncate(fh, newsize)) {
       error(ERR_CMDFAIL);
     }
