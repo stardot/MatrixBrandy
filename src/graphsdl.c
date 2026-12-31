@@ -3019,16 +3019,16 @@ static void flood_fill_inner(uint32 coord) {
   if (*((Uint32*)screenbank[ds.writebank]->pixels + x + y*ds.vscrwidth) != ds.gb_colour) return;
   basicvars.recdepth++;
   plot_pixel(screenbank[ds.writebank], x, y, ffcolour, ffaction); /* Plot this pixel */
-  if (x >= 1) /* Left */
+  if (x > GXTOPX(ds.gwinleft)) /* Left */
     if (*((Uint32*)screenbank[ds.writebank]->pixels + (x-1) + y*ds.vscrwidth) == ds.gb_colour)
       flood_fill_inner(x-1+(y<<16));
-  if (x < (ds.screenwidth-1)) /* Right */
+  if (x < (GXTOPX(ds.gwinright)-1)) /* Right */
     if (*((Uint32*)screenbank[ds.writebank]->pixels + (x+1) + y*ds.vscrwidth) == ds.gb_colour)
       flood_fill_inner(x+1+(y<<16));
-  if (y >= 1) /* Up */
+  if (y > GYTOPY(ds.gwintop)) /* Up */
     if (*((Uint32*)screenbank[ds.writebank]->pixels + x + (y-1)*ds.vscrwidth) == ds.gb_colour)
       flood_fill_inner(x+((y-1)<<16));
-  if (y < (ds.screenheight-1)) /* Down */
+  if (y < (GYTOPY(ds.gwinbottom)-1)) /* Down */
     if (*((Uint32*)screenbank[ds.writebank]->pixels + x + (y+1)*ds.vscrwidth) == ds.gb_colour)
       flood_fill_inner(x+((y+1)<<16));
   basicvars.recdepth--;
@@ -3059,19 +3059,19 @@ static void flood_fill_fg_inner(uint32 coord) {
      (*((Uint32*)screenbank[ds.writebank]->pixels + x + y*ds.vscrwidth) == ds.gb_colour)) return;
   basicvars.recdepth++;
   plot_pixel(screenbank[ds.writebank], x, y, ffcolour, ffaction); /* Plot this pixel */
-  if (x >= 1) /* Left */
+  if (x > GXTOPX(ds.gwinleft)) /* Left */
     if ((*((Uint32*)screenbank[ds.writebank]->pixels + (x-1) + y*ds.vscrwidth) != ds.gf_colour) &&
        (*((Uint32*)screenbank[ds.writebank]->pixels + (x-1) + y*ds.vscrwidth) != ds.gb_colour))
       flood_fill_fg_inner(x-1+(y<<16));
-  if (x < (ds.screenwidth-1)) /* Right */
+  if (x < (GXTOPX(ds.gwinright)-1)) /* Right */
     if ((*((Uint32*)screenbank[ds.writebank]->pixels + (x+1) + y*ds.vscrwidth) != ds.gf_colour) &&
        (*((Uint32*)screenbank[ds.writebank]->pixels + (x+1) + y*ds.vscrwidth) != ds.gb_colour))
       flood_fill_fg_inner(x+1+(y<<16));
-  if (y >= 1) /* Up */
+  if (y > GYTOPY(ds.gwintop)) /* Up */
     if ((*((Uint32*)screenbank[ds.writebank]->pixels + x + (y-1)*ds.vscrwidth) != ds.gf_colour) &&
        (*((Uint32*)screenbank[ds.writebank]->pixels + x + (y-1)*ds.vscrwidth) != ds.gb_colour))
       flood_fill_fg_inner(x+((y-1)<<16));
-  if (y < (ds.screenheight-1)) /* Down */
+  if (y < (GYTOPY(ds.gwinbottom)-1)) /* Down */
     if ((*((Uint32*)screenbank[ds.writebank]->pixels + x + (y+1)*ds.vscrwidth) != ds.gf_colour) &&
        (*((Uint32*)screenbank[ds.writebank]->pixels + x + (y+1)*ds.vscrwidth) != ds.gb_colour))
       flood_fill_fg_inner(x+((y+1)<<16));
