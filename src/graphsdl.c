@@ -3006,94 +3006,73 @@ static void plot_pixel(SDL_Surface *surface, int32 x, int32 y, Uint32 colour, Ui
 ** reached from (x, y) are set to colour 'colour'.
 ** Note that the coordinates are *pixel* coordinates, that is, they are
 ** not expressed in graphics units.
-**
-** This code is slow but does the job, and is HIGHLY recursive (and memory hungry).
 */
-// Attempt to reduce stack usage..
-int32 ffcolour, ffaction;
 
-static void flood_fill_inner(uint32 coord) {
-  int32 x=(coord & 0xFFFF);
-  int32 y=(coord >> 16);
-  if(basicvars.recdepth == basicvars.maxrecdepth) return;
-  if (*((Uint32*)screenbank[ds.writebank]->pixels + x + y*ds.vscrwidth) != ds.gb_colour) return;
+static inline int can_floodfill_pixel(Uint32 pix, int fg_mode, int ffcolour) {
+  if (fg_mode)
+    return (pix != (Uint32)ds.gf_colour) && (pix != (Uint32)ds.gb_colour) && (pix != (Uint32)ffcolour);
+  return (pix == (Uint32)ds.gb_colour);
+}
+
+static void flood_fill_scanline(int32 x, int32 y, int fg_mode, int ffcolour, Uint32 action) {
+  SDL_Surface *surf = screenbank[ds.writebank];
+  Uint32 *pixels = (Uint32 *)surf->pixels;
+  int32 pitch = ds.vscrwidth;
+  int32 lx = x, rx = x;
+  int32 i;
+  int32 pwinleft = GXTOPX(ds.gwinleft);
+  int32 pwinright = GXTOPX(ds.gwinright);
+  int32 pwintop = GYTOPY(ds.gwintop);
+  int32 pwinbottom = GYTOPY(ds.gwinbottom);
+
+  if (basicvars.recdepth >= basicvars.maxrecdepth) return;
+  if (!can_floodfill_pixel(pixels[x + y * pitch], fg_mode, ffcolour)) return;
+
+  /* 1. Find the full horizontal span on row y */
+  while (lx > pwinleft && can_floodfill_pixel(pixels[(lx - 1) + y * pitch], fg_mode, ffcolour)) lx--;
+  while (rx < pwinright && can_floodfill_pixel(pixels[(rx + 1) + y * pitch], fg_mode, ffcolour)) rx++;
+
+  /* 2. Paint the entire span before recursing */
+  for (i = lx; i <= rx; i++) {
+    plot_pixel(surf, i, y, ffcolour, action);
+  }
+
+  /* 3. Recurse on any remaining unpainted pixels above and below */
   basicvars.recdepth++;
-  plot_pixel(screenbank[ds.writebank], x, y, ffcolour, ffaction); /* Plot this pixel */
-  if (x > GXTOPX(ds.gwinleft)) /* Left */
-    if (*((Uint32*)screenbank[ds.writebank]->pixels + (x-1) + y*ds.vscrwidth) == ds.gb_colour)
-      flood_fill_inner(x-1+(y<<16));
-  if (x < (GXTOPX(ds.gwinright)-1)) /* Right */
-    if (*((Uint32*)screenbank[ds.writebank]->pixels + (x+1) + y*ds.vscrwidth) == ds.gb_colour)
-      flood_fill_inner(x+1+(y<<16));
-  if (y > GYTOPY(ds.gwintop)) /* Up */
-    if (*((Uint32*)screenbank[ds.writebank]->pixels + x + (y-1)*ds.vscrwidth) == ds.gb_colour)
-      flood_fill_inner(x+((y-1)<<16));
-  if (y < (GYTOPY(ds.gwinbottom)-1)) /* Down */
-    if (*((Uint32*)screenbank[ds.writebank]->pixels + x + (y+1)*ds.vscrwidth) == ds.gb_colour)
-      flood_fill_inner(x+((y+1)<<16));
+  if (y > pwintop) { // checks if y is *below* the top of the graphics window
+    for (i = lx; i <= rx; i++) {
+      if (can_floodfill_pixel(pixels[i + (y - 1) * pitch], fg_mode, ffcolour))
+        flood_fill_scanline(i, y - 1, fg_mode, ffcolour, action);// recurse on row of pixels immediately above
+    }
+  }
+  if (y < pwinbottom) { // checks if y is *above* the bottom of the graphics window
+    for (i = lx; i <= rx; i++) {
+      if (can_floodfill_pixel(pixels[i + (y + 1) * pitch], fg_mode, ffcolour))
+        flood_fill_scanline(i, y + 1, fg_mode, ffcolour, action);// recurse on row of pixels immediately below
+    }
+  }
   basicvars.recdepth--;
 }
 
-static void flood_fill(int32 x, int32 y, int colour, Uint32 action) {
-  int32 pwinleft, pwinright, pwintop, pwinbottom;
-  if (colour == ds.gb_colour) return;
-  pwinleft = GXTOPX(ds.gwinleft);               /* Calculate extent of graphics window in pixels */
-  pwinright = GXTOPX(ds.gwinright);
-  pwintop = GYTOPY(ds.gwintop);
-  pwinbottom = GYTOPY(ds.gwinbottom);
+static void flood_fill(int32 x, int32 y, int colour, Uint32 action, int fg_mode) {
+  // if fg_mode==1 on entry, then we are in foreground mode (fills until it hits the foreground colour or background colour), 
+  // otherwise background colour mode (fills over the background colour).  
+  if (colour == ds.gb_colour && fg_mode==0) return;
+  if (colour == ds.gf_colour && fg_mode) return;
+  if (action != 0) return; /* If we are asking the floodfill to xor colours, then termination guarantees are less assured....
+     (e.g. GCOL3,0 will XOR with 0 which makes no change, and we'll get into an infinite loop) 
+     How to implement GCOL3,x mode would need examining and implementing carefully.  */
+  int32 pwinleft = GXTOPX(ds.gwinleft);
+  int32 pwinright = GXTOPX(ds.gwinright);
+  int32 pwintop = GYTOPY(ds.gwintop);
+  int32 pwinbottom = GYTOPY(ds.gwinbottom);
   if (x < pwinleft || x > pwinright || y < pwintop || y > pwinbottom) return;
-  ffcolour=colour;
-  ffaction=action;
-  if (*((Uint32*)screenbank[ds.writebank]->pixels + x + y*ds.vscrwidth) == ds.gb_colour)
-    flood_fill_inner(x+(y<<16));
+  flood_fill_scanline(x, y, fg_mode, colour, action);
   hide_cursor();
-  blit_scaled(0,0,ds.screenwidth-1,ds.screenheight-1);
+  blit_scaled(0, 0, ds.screenwidth - 1, ds.screenheight - 1);
   reveal_cursor();
 }
 
-static void flood_fill_fg_inner(uint32 coord) {
-  int32 x=(coord & 0xFFFF);
-  int32 y=(coord >> 16);
-  if(basicvars.recdepth == basicvars.maxrecdepth) return;
-  if ((*((Uint32*)screenbank[ds.writebank]->pixels + x + y*ds.vscrwidth) == ds.gf_colour) ||
-     (*((Uint32*)screenbank[ds.writebank]->pixels + x + y*ds.vscrwidth) == ds.gb_colour)) return;
-  basicvars.recdepth++;
-  plot_pixel(screenbank[ds.writebank], x, y, ffcolour, ffaction); /* Plot this pixel */
-  if (x > GXTOPX(ds.gwinleft)) /* Left */
-    if ((*((Uint32*)screenbank[ds.writebank]->pixels + (x-1) + y*ds.vscrwidth) != ds.gf_colour) &&
-       (*((Uint32*)screenbank[ds.writebank]->pixels + (x-1) + y*ds.vscrwidth) != ds.gb_colour))
-      flood_fill_fg_inner(x-1+(y<<16));
-  if (x < (GXTOPX(ds.gwinright)-1)) /* Right */
-    if ((*((Uint32*)screenbank[ds.writebank]->pixels + (x+1) + y*ds.vscrwidth) != ds.gf_colour) &&
-       (*((Uint32*)screenbank[ds.writebank]->pixels + (x+1) + y*ds.vscrwidth) != ds.gb_colour))
-      flood_fill_fg_inner(x+1+(y<<16));
-  if (y > GYTOPY(ds.gwintop)) /* Up */
-    if ((*((Uint32*)screenbank[ds.writebank]->pixels + x + (y-1)*ds.vscrwidth) != ds.gf_colour) &&
-       (*((Uint32*)screenbank[ds.writebank]->pixels + x + (y-1)*ds.vscrwidth) != ds.gb_colour))
-      flood_fill_fg_inner(x+((y-1)<<16));
-  if (y < (GYTOPY(ds.gwinbottom)-1)) /* Down */
-    if ((*((Uint32*)screenbank[ds.writebank]->pixels + x + (y+1)*ds.vscrwidth) != ds.gf_colour) &&
-       (*((Uint32*)screenbank[ds.writebank]->pixels + x + (y+1)*ds.vscrwidth) != ds.gb_colour))
-      flood_fill_fg_inner(x+((y+1)<<16));
-  basicvars.recdepth--;
-}
-
-static void flood_fill_fg(int32 x, int32 y, int colour, Uint32 action) {
-  int32 pwinleft, pwinright, pwintop, pwinbottom;
-  if (colour == ds.gf_colour) return;
-  pwinleft = GXTOPX(ds.gwinleft);               /* Calculate extent of graphics window in pixels */
-  pwinright = GXTOPX(ds.gwinright);
-  pwintop = GYTOPY(ds.gwintop);
-  pwinbottom = GYTOPY(ds.gwinbottom);
-  if (x < pwinleft || x > pwinright || y < pwintop || y > pwinbottom) return;
-  ffcolour=colour;
-  ffaction=action;
-  if (*((Uint32*)screenbank[ds.writebank]->pixels + x + y*ds.vscrwidth) != ds.gf_colour)
-    flood_fill_fg_inner(x+(y<<16));
-  hide_cursor();
-  blit_scaled(0,0,ds.screenwidth-1,ds.screenheight-1);
-  reveal_cursor();
-}
 
 #endif /* BRANDY_MODE7ONLY */
 
@@ -3243,10 +3222,10 @@ void emulate_plot(int32 code, int32 x, int32 y) {
       break;
     }
     case FLOOD_BACKGROUND:        /* Flood fill background with graphics foreground colour */
-      flood_fill(ex, ey, colour, action);
+      flood_fill(ex, ey, colour, action, 0);
       break;
     case FLOOD_FOREGROUND:        /* Flood fill foreground with graphics background colour */
-      flood_fill_fg(ex, ey, colour, action);
+      flood_fill(ex, ey, colour, action, 1);
       break;
     case SHIFT_RECTANGLE: {       /* Move or copy a rectangle */
       int32 destleft, destop, left, right, top, bottom;
