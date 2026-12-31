@@ -52,3 +52,9 @@ Internet. One very good site is 'The BBC Lives!' at:
 The best manual to look at is the BBC User's Guide. It is useful in that it
 gives a lot of background information on BBC BASIC and the environment in
 which it runs. It should help in understanding this interpreter better.
+
+----------------------------------------------------------------------------
+
+Within the git version control system, as of version 1.23.0, the "master"
+branch tracks release versions, the development takes place within dev-main
+and is merged in to master as a release is prepared.
