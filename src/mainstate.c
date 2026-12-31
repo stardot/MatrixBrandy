@@ -2096,6 +2096,7 @@ static void exec_onbranch(void) {
         while (*basicvars.current != ':' && *basicvars.current != asc_NUL) basicvars.current = skip_token(basicvars.current);   /* Find return address */
         if (*basicvars.current == ':') basicvars.current++;
         procinfo = push_proc(pp->varname, dp->parmcount);
+        procinfo->retaddr = basicvars.current;
         basicvars.current = dp->fnprocaddr;
 
         if (*basicvars.current == '(') push_parameters(dp, pp->varname);        /* Deal with parameters */
@@ -2103,7 +2104,6 @@ static void exec_onbranch(void) {
           if (basicvars.traces.procs) trace_proc(pp->varname, TRUE);
           if (basicvars.traces.branches) trace_branch(basicvars.current, dp->fnprocaddr);
         }
-        procinfo->retaddr = basicvars.current;
       }
     }
     else {

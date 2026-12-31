@@ -39,16 +39,19 @@
 #define DEBUGFUNCMSGIN if (basicvars.debug_flags.functions) printf(">>> Entered function %s:%s at line %d\n", __FILE__, __func__, __LINE__)
 #define DEBUGFUNCMSGOUT if (basicvars.debug_flags.functions) printf("<<< Exited function  %s:%s at line %d\n", __FILE__, __func__, __LINE__)
 #define DEBUGFUNCMSG(x) if (basicvars.debug_flags.functions) printf("    %s:%s: %s at line %d\n", __FILE__, __func__, x, __LINE__)
+#define DEBUGSHOWTOPITEM printf("GET_TOPITEM will next return &%X\n", GET_TOPITEM)
 #else
 #define DEBUGFUNCMSGIN if (basicvars.debug_flags.functions) fprintf(stderr, ">>> Entered function %s:%s at line %d\n", __FILE__, __func__, __LINE__)
 #define DEBUGFUNCMSGOUT if (basicvars.debug_flags.functions) fprintf(stderr, "<<< Exited function  %s:%s at line %d\n", __FILE__, __func__, __LINE__)
 #define DEBUGFUNCMSG(x) if (basicvars.debug_flags.functions) fprintf(stderr, "    %s:%s: %s at line %d\n", __FILE__, __func__, x, __LINE__)
+#define DEBUGSHOWTOPITEM fprintf(stderr, "GET_TOPITEM will next return &%X\n", GET_TOPITEM)
 #endif
 #else /* DEBUG */
 /* Not debugging, these macros resolve to nothing */
 #define DEBUGFUNCMSGIN
 #define DEBUGFUNCMSGOUT
 #define DEBUGFUNCMSG(x)
+#define DEBUGSHOWTOPITEM
 #endif /* DEBUG */
 
 #define OPSTACKSIZE 20                  /* Size of operator stack */
