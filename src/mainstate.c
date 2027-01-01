@@ -2050,7 +2050,7 @@ static void exec_onbranch(void) {
     else if (onwhat == BASTOKEN_XFNPROCALL || onwhat == BASTOKEN_FNPROCALL) {     /* Got 'ON ... PROC' */
       fnprocinfo *procinfo;
       fnprocdef *dp = NULL;
-      variable *pp = NULL;
+      variable *vp = NULL;
       if (index>1) basicvars.current = find_onentry(basicvars.current, index);
       if (*basicvars.current == BASTOKEN_XELSE) {    /* Branch to statement after 'ELSE' */
         basicvars.current+=1+OFFSIZE;           /* Find statement after 'ELSE' */
@@ -2065,27 +2065,27 @@ static void exec_onbranch(void) {
           byte *ep, *base = GET_SRCADDR(basicvars.current);     /* Find the start of the procedure name */
           ep = skip_name(base);
           if (*(ep-1) == '(') ep--;     /* Do not include '(' of parameter list in name */
-          pp = find_fnproc(base, ep-base);
-          dp = pp->varentry.varfnproc;
-          set_address(basicvars.current, pp);
+          vp = find_fnproc(base, ep-base);
+          dp = vp->varentry.varfnproc;
+          set_address(basicvars.current, vp);
           *basicvars.current = BASTOKEN_FNPROCALL;
           basicvars.current+=1+LOFFSIZE;                /* Skip pointer to procedure */
           if (*basicvars.current != '(') {      /* PROC call has no parameters */
             if (dp->parmlist != NIL) {          /* But it should have */
               DEBUGFUNCMSGOUT;
-              error(ERR_NOTENUFF, pp->varname);
+              error(ERR_NOTENUFF, vp->varname);
               return;
             }
           }
           else if (dp->parmlist == NIL) {               /* Got a '(' but PROC/FN has no parameters */
             DEBUGFUNCMSGOUT;
-            error(ERR_TOOMANY, pp->varname);
+            error(ERR_TOOMANY, vp->varname);
             return;
           }
         }
         else if (*basicvars.current == BASTOKEN_FNPROCALL) { /* Known procedure */
-          pp = GET_ADDRESS(basicvars.current, variable *);
-          dp = pp->varentry.varfnproc;
+          vp = GET_ADDRESS(basicvars.current, variable *);
+          dp = vp->varentry.varfnproc;
           basicvars.current+=1+LOFFSIZE;                /* Skip pointer to procedure */
         }
         else {
@@ -2093,17 +2093,15 @@ static void exec_onbranch(void) {
           error(ERR_SYNTAX);
           return;
         }
-        while (*basicvars.current != ':' && *basicvars.current != asc_NUL) basicvars.current = skip_token(basicvars.current);   /* Find return address */
-        if (*basicvars.current == ':') basicvars.current++;
-        procinfo = push_proc(pp->varname, dp->parmcount);
-        procinfo->retaddr = basicvars.current;
-        basicvars.current = dp->fnprocaddr;
-
-        if (*basicvars.current == '(') push_parameters(dp, pp->varname);        /* Deal with parameters */
+        procinfo = push_proc(vp->varname, dp->parmcount);
         if (basicvars.traces.enabled) {
-          if (basicvars.traces.procs) trace_proc(pp->varname, TRUE);
+          if (basicvars.traces.procs) trace_proc(vp->varname, TRUE);
           if (basicvars.traces.branches) trace_branch(basicvars.current, dp->fnprocaddr);
         }
+        if (*basicvars.current == '(') push_parameters(dp, vp->varname);        /* Deal with parameters */
+        procinfo->retaddr = basicvars.current;
+        basicvars.local_restart = &basicvars.error_restart;
+        basicvars.current = dp->fnprocaddr;
       }
     }
     else {
