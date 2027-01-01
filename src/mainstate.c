@@ -2475,7 +2475,7 @@ static void read_string(lvalue destination) {
     start++;
     do {
       cp++;
-      if (*cp == '\"' && *(cp+1) == '\"') cp+=2;
+      while (*cp == '\"' && *(cp+1) == '\"') cp+=2;
     } while (*cp != asc_NUL && *cp != '\"');
     if (*cp != '\"') {
       DEBUGFUNCMSGOUT;
@@ -2499,7 +2499,11 @@ static void read_string(lvalue destination) {
       destination.address.straddr->stringlen = length;
       destination.address.straddr->stringaddr = alloc_string(length);
     }
-    if (length != 0) (void)memcpydedupe(destination.address.straddr->stringaddr, start, length, '"');
+    if (length != 0) shorten=memcpydedupe(destination.address.straddr->stringaddr, start, length, '"');
+    if (shorten != 0) { /* Each pair of '"' has become one */
+      destination.address.straddr->stringaddr = resize_string(destination.address.straddr->stringaddr, length, length-shorten);
+      destination.address.straddr->stringlen = length-shorten;
+    }
     break;
   case VAR_DOLSTRPTR:   /* Pointer to '$<string>' */
     if (length != 0) shorten=memcpydedupe((char *)&basicvars.memory[destination.address.offset], start, length, '"');
