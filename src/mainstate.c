@@ -2099,6 +2099,8 @@ static void exec_onbranch(void) {
           if (basicvars.traces.branches) trace_branch(basicvars.current, dp->fnprocaddr);
         }
         if (*basicvars.current == '(') push_parameters(dp, vp->varname);        /* Deal with parameters */
+        while (*basicvars.current != ':' && *basicvars.current != asc_NUL) basicvars.current = skip_token(basicvars.current);   /* Find return address */
+        if (*basicvars.current == ':') basicvars.current++;
         procinfo->retaddr = basicvars.current;
         basicvars.local_restart = &basicvars.error_restart;
         basicvars.current = dp->fnprocaddr;
